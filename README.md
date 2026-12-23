@@ -107,6 +107,15 @@ scripts on your computer.
 | `npm run lint` | Runs ESLint |
 | `npm run typecheck` | Runs the TypeScript compiler |
 | `npm run check` | Checks `.env.local` and the database connection |
+| `npm run probe:gdelt` | Sends 4 test queries to the GDELT DOC 2.0 API and saves the raw results to `data/gdelt-probe/`. Writes nothing to the database. |
+
+## Data sources
+
+News search uses the [GDELT Project](https://www.gdeltproject.org/) DOC 2.0 API. GDELT data is
+free for any use, including commercial use, as long as it is credited with a link to
+https://www.gdeltproject.org/. The dashboard must show the same credit.
+
+FinSMEs, Crunchbase and LinkedIn are never scraped.
 
 ## Rules for collected data
 

@@ -23,6 +23,7 @@ time. Do not add a daily job, cron or GitHub Actions.
 - `npm run dev` / `npm run build` dashboard
 - `npm run lint` / `npm run typecheck` checks
 - `npm run check` checks `.env.local` and that every table can be reached
+- `npm run probe:gdelt` test queries against the GDELT DOC 2.0 API; saves raw results to `data/`, writes nothing to the database
 
 Scripts run with Node's built-in TypeScript support (Node 22.18 or later), so imports inside
 `scripts/` and `shared/` use relative paths with the `.ts` extension, `import type` for
@@ -46,4 +47,6 @@ types, and no TypeScript-only syntax such as `enum`.
 ### Data quality
 - Never guess a value. Use null when the source does not say it.
 - Every funding round needs a source URL (a `round_sources` row linking it to a `raw_articles` row).
-- Never scrape Crunchbase or LinkedIn. Respect robots.txt and crawl delays.
+- Check a site's terms and robots.txt before collecting from it. If the terms forbid automation, or cannot be found, stop and ask the owner.
+- Never scrape FinSMEs, Crunchbase or LinkedIn. Respect robots.txt and crawl delays.
+- GDELT must be credited in the README and the dashboard, with a link to https://www.gdeltproject.org/.

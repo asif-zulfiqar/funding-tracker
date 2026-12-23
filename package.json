@@ -12,7 +12,8 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
-    "check": "node scripts/check.ts"
+    "check": "node scripts/check.ts",
+    "probe:gdelt": "node scripts/probe-gdelt.ts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",
