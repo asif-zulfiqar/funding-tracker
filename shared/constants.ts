@@ -52,7 +52,7 @@ export type ResourceType = (typeof RESOURCE_TYPES)[number];
 export const TASK_STATUSES = ["pending", "running", "done", "failed"] as const;
 export type TaskStatus = (typeof TASK_STATUSES)[number];
 
-/** How many calendar months to look back for funding rounds, counting the current month. */
+/** Look back exactly this many months from today for funding rounds. */
 export const LOOKBACK_MONTHS = 3;
 
 /** Every table in the public schema. */
@@ -66,5 +66,6 @@ export const TABLES = [
   "crawl_progress",
   "resources",
   "collect_tasks",
+  "model_usage",
 ] as const;
 export type TableName = (typeof TABLES)[number];

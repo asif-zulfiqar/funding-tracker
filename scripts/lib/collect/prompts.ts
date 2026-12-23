@@ -5,10 +5,11 @@ import type { Lookback, Task, TaskKind } from "./tasks.ts";
 const COMMON_RULES = `Rules:
 - Use web search. Return JSON only: no prose, no markdown, no code fences.
 - Every item must have "source_url": the exact URL of a page from your web search results that states the facts in the item.
+- Prefer these sources when the search returns them: the company's own website, investors' own websites, and official program pages. Use news or listing pages when no such source states the facts.
 - Use null for any value the source does not state. Never guess, estimate or infer.
 - Return at most 30 items. If you find nothing, return {"items":[]}.`;
 
-const STARTUP_SHAPE = `{"items":[{"startup_name":"string","website":"https://... or null","country_code":"ISO 3166-1 alpha-2 code of the country where the startup is based, as the source states it, or null","city":"string or null","description":"one sentence on what it does, or null","stage":"pre_seed or seed","amount":"number in the original currency, e.g. 1500000 for $1.5 million, or null","currency":"ISO 4217 code of the original currency, e.g. USD, AED, PKR, or null","announced_at":"YYYY-MM-DD date the round was announced, or null","investors":[{"name":"string","type":"vc, angel, other or null"}],"source_url":"https://..."}]}`;
+const STARTUP_SHAPE = `{"items":[{"startup_name":"string","website":"https://... or null","country_code":"ISO 3166-1 alpha-2 code of the country where the startup is based. Use the country the source states. If the source gives only a city, use the country of that city, but if that city name exists in more than one country, use null","city":"city where the startup is based, as the source states it, or null","description":"one sentence on what it does, or null","stage":"pre_seed or seed","amount":"number in the original currency, e.g. 1500000 for $1.5 million, or null","currency":"ISO 4217 code of the original currency, e.g. USD, AED, PKR, or null","announced_at":"YYYY-MM-DD date the round was announced, or null","investors":[{"name":"string","type":"vc, angel, other or null"}],"source_url":"https://..."}]}`;
 
 const INVESTOR_SHAPE = `{"items":[{"name":"string","website":"https://... public professional website or profile, or null","country_code":"ISO 3166-1 alpha-2 code of the country where it is based, or null","stages":["any of: pre_seed, seed, series_a, series_b, growth"],"focus":["sectors or themes as the source states them"],"source_url":"https://..."}]}`;
 
@@ -36,6 +37,7 @@ function taskText(task: Task, lookback: Lookback): string {
           : "AI-native startups (the core product is built on AI, such as LLMs, AI agents, machine learning or computer vision), excluding Voice AI startups";
       return `Find ${what} based in ${where} that publicly announced a pre-seed or seed funding round between ${period.from} and ${period.to} (inclusive).
 Pre-seed and seed rounds only. Exclude Series A and later rounds, grants, prizes, debt-only deals, and accelerator places without a funding round.
+Leave out a startup if the source states neither its country nor its city.
 Do not convert currencies: give the amount and currency exactly as the source states them.`;
     }
     case "vc_firms":

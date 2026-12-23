@@ -57,24 +57,35 @@ export interface Lookback {
 
 const isoDate = (d: Date) => d.toISOString().slice(0, 10);
 
+/** The same day N months earlier (UTC), moved to the month's last day if it has no such day. */
+export function monthsBefore(today: Date, n: number): Date {
+  const y = today.getUTCFullYear();
+  const m = today.getUTCMonth() - n;
+  const lastDay = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(y, m, Math.min(today.getUTCDate(), lastDay)));
+}
+
 /**
- * The current calendar month (up to today) and the months before it, LOOKBACK_MONTHS in
- * total, in UTC. With 3 months on 23 December 2026: 1 Oct to 23 Dec 2026.
+ * From exactly LOOKBACK_MONTHS before today to today, in UTC (24 Dec 2026 -> 24 Sep 2026).
+ * Startup tasks are split by calendar month, each clipped to the lookback, so task keys
+ * ("startups:PK:ai:2026-09") stay the same from one day to the next and a run can resume.
  */
 export function lookbackPeriod(today: Date, monthCount = LOOKBACK_MONTHS): Lookback {
-  const todayIso = isoDate(today);
+  const from = isoDate(monthsBefore(today, monthCount));
+  const to = isoDate(today);
   const months: Period[] = [];
-  for (let i = 0; i < monthCount; i++) {
+  for (let i = 0; ; i++) {
     const first = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - i, 1));
-    const last = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0));
-    const lastIso = isoDate(last);
+    const last = isoDate(new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)));
+    if (last < from) break;
+    const firstIso = isoDate(first);
     months.push({
-      month: isoDate(first).slice(0, 7),
-      from: isoDate(first),
-      to: lastIso < todayIso ? lastIso : todayIso,
+      month: firstIso.slice(0, 7),
+      from: firstIso > from ? firstIso : from,
+      to: last < to ? last : to,
     });
   }
-  return { from: months[months.length - 1].from, to: todayIso, months };
+  return { from, to, months };
 }
 
 // Voice AI first, then other AI-native startups.

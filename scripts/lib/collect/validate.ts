@@ -32,7 +32,8 @@ export interface StartupCandidate {
   name: string;
   normalizedName: string;
   website: string | null;
-  country: CountryCode;
+  /** null when the source gives only an ambiguous city. */
+  country: CountryCode | null;
   city: string | null;
   description: string | null;
   category: Category;
@@ -160,11 +161,14 @@ export function validateStartup(
     return { ok: false, reason: "announced_at outside lookback" };
   }
 
+  // The prompt allows the country of a stated city, and null when the city name is ambiguous.
   const country = text(raw.country_code)?.toUpperCase() ?? null;
-  if (!country) return { ok: false, reason: "country not stated" };
-  if (country !== ctx.country) return { ok: false, reason: "country does not match task" };
+  const city = text(raw.city);
+  if (!country && !city) return { ok: false, reason: "no location stated" };
+  if (country && country !== ctx.country) return { ok: false, reason: "country does not match task" };
 
   const warnings: string[] = [];
+  if (!country) warnings.push("city stated but country unknown; saved with country null");
   let amount: number | null = null;
   if (typeof raw.amount === "number" && Number.isFinite(raw.amount) && raw.amount > 0) amount = raw.amount;
   else if (raw.amount !== null && raw.amount !== undefined) warnings.push("amount was not a positive number; set to null");
@@ -196,8 +200,8 @@ export function validateStartup(
       name: base.name,
       normalizedName,
       website: httpUrl(raw.website),
-      country: country as CountryCode,
-      city: text(raw.city),
+      country: country as CountryCode | null,
+      city,
       description: text(raw.description),
       category,
       stage,

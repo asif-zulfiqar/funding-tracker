@@ -7,7 +7,7 @@ Collects AI and Voice AI startups that raised pre-seed or seed rounds in the las
 and Australia, plus investors, accelerators, grants and startup credits.
 
 Flow: `npm run collect` on the owner's computer asks Qwen (Alibaba Cloud Model Studio) to
-search the web with its built-in web search, through the OpenAI-compatible Responses API. The
+search the web with its built-in search (`enable_search`), through the native DashScope HTTP API. The
 script checks each answer in code and saves results to Supabase; a Next.js dashboard on Vercel
 reads the database live with filters. Collection is run by hand. Do not add a daily job, cron
 or GitHub Actions.
@@ -27,14 +27,22 @@ or GitHub Actions.
 - `npm run check` checks `.env.local` and that every table can be reached
 - `npm test` unit tests in `scripts/` (Node's built-in test runner, `*.test.ts`)
 - `npm run collect -- --test` 4 sample tasks, prints results, writes nothing. Never run the full `npm run collect` unless the owner asks
-- `npm run collect` full collection to Supabase (`--max-searches N`, default 50); resumes from `collect_tasks`
+- `npm run collect` full collection to Supabase (`--max-searches N`, default 50; `--max-tokens N` per model, default 900000); resumes from `collect_tasks`
 
 ## Collection
 
-- Qwen web search via `client.responses.create` with `tools: [{ type: "web_search" }]` (openai npm package). Sources are `output[].action.sources[].url` on `web_search_call` items. Docs: https://www.alibabacloud.com/help/en/model-studio/web-search
+- Native DashScope API with fetch (`scripts/lib/collect/ai.ts`, `dashscope.ts`). AI_BASE_URL ends with /api/v1. Multimodal models (e.g. qwen4-max) use /services/aigc/multimodal-generation/generation, others /services/aigc/text-generation/generation. Sources are `output.search_info.search_results[].url`. Docs: https://help.aliyun.com/en/model-studio/web-search
+- Tests use a fake server only. Never call the real API unless the owner asks for that step.
 - We do not crawl any website ourselves and never open article pages.
 - Code: `scripts/collect.ts`, `scripts/lib/collect/` (tasks, prompts, JSON parsing, source checks, validation, de-duplication, database writes). Keep the tests next to them up to date.
-- One task at a time, at most 2 retries, skip tasks marked done, stop at the search limit.
+- One task at a time, at most 2 retries, at most 1 call per second, skip tasks marked done, stop at the search limit.
+
+## Zero cost (must spend nothing)
+- Search only with `enable_search: true` and `search_options` { search_strategy: "max", forced_search: true, enable_source: true }. Never `search_strategy` "agent" or "agent_max", never the `web_search` tool, never any `tools` list: all are paid. `assertFreeRequest` checks every request; keep `guards.test.ts` passing.
+- Collection refuses to run from 9 January 2027 (UTC+8); free search ends 10 January 2027 (UTC+8).
+- On HTTP 403 `AllocationQuota.FreeTierOnly` move to the next model; when all are used up, stop and leave tasks pending.
+- `--max-tokens` per model holds across runs (`model_usage` table for full runs, `data/collect-test-usage.json` for --test).
+- Do not add anything that could be billed without asking the owner first.
 
 Scripts run with Node's built-in TypeScript support (Node 22.18 or later), so imports inside
 `scripts/` and `shared/` use relative paths with the `.ts` extension, `import type` for

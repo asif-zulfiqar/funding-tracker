@@ -121,3 +121,12 @@ export interface CollectTask {
   finished_at: Timestamp | null;
   created_at: Timestamp;
 }
+
+export interface ModelUsageRow {
+  model: string;
+  tokens_used: number;
+  searches_used: number;
+  exhausted_at: Timestamp | null;
+  updated_at: Timestamp;
+  created_at: Timestamp;
+}

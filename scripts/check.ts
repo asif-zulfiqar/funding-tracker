@@ -5,6 +5,9 @@
 
 import { createClient } from "@supabase/supabase-js";
 import { TABLES } from "../shared/constants.ts";
+import { resolveModel } from "./lib/collect/dashscope.ts";
+import { checkBaseUrl, FREE_SEARCH_CUTOFF, isPastFreeCutoff } from "./lib/collect/guards.ts";
+import { DEFAULT_MAX_TOKENS } from "./lib/collect/usage.ts";
 import { loadLocalEnv, missingVars } from "./lib/env.ts";
 import { createScriptClient } from "./lib/supabase.ts";
 
@@ -20,6 +23,7 @@ const AI_VARS = ["AI_API_KEY", "AI_BASE_URL", "AI_MODELS"] as const;
 // Columns added by later migrations, to confirm those migrations were run.
 const COLUMN_CHECKS = [
   { table: "investors", columns: "website, stages, focus, source_url, status", migration: "20261223000300" },
+  { table: "model_usage", columns: "model, tokens_used, searches_used, exhausted_at", migration: "20261224000100" },
 ] as const;
 
 let failed = false;
@@ -38,8 +42,14 @@ const missing = missingVars(REQUIRED);
 if (missing.length === 0) ok("all required variables are set");
 for (const name of missing) fail(`missing ${name}`);
 for (const name of missingVars(AI_VARS)) fail(`missing ${name} (needed for npm run collect)`);
-const aiBaseUrl = process.env.AI_BASE_URL?.trim();
-if (aiBaseUrl && !/^https?:\/\//.test(aiBaseUrl)) fail("AI_BASE_URL is not an http(s) URL");
+if (process.env.AI_BASE_URL?.trim()) {
+  const problem = checkBaseUrl(process.env.AI_BASE_URL);
+  if (problem) fail(problem);
+  else ok("AI_BASE_URL ends with /api/v1 (native DashScope API)");
+}
+if (isPastFreeCutoff(new Date())) {
+  fail(`free search period is over: npm run collect refuses to run from ${FREE_SEARCH_CUTOFF.toISOString()}`);
+}
 
 const publishableKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? "";
 if (publishableKey.startsWith("sb_secret_")) {
@@ -68,6 +78,22 @@ for (const { table, columns, migration } of COLUMN_CHECKS) {
   const { error } = await admin.from(table).select(columns).limit(1);
   if (error) fail(`${table} (${columns}): ${error.message || error.code}. Run migration ${migration}.`);
   else ok(`${table}: ${columns}`);
+}
+
+const models = (process.env.AI_MODELS ?? "").split(",").map((m) => m.trim()).filter(Boolean);
+if (models.length > 0) {
+  console.log(`\nModel use so far (limit ${DEFAULT_MAX_TOKENS.toLocaleString("en-US")} tokens per model by default)`);
+  const { data, error } = await admin.from("model_usage").select("model, tokens_used, searches_used, exhausted_at");
+  if (error) fail(`model_usage: ${error.message || error.code}`);
+  else {
+    for (const entry of models) {
+      const name = resolveModel(entry).model;
+      const row = (data as { model: string; tokens_used: number; searches_used: number; exhausted_at: string | null }[]).find((r) => r.model === name);
+      const tokens = Number(row?.tokens_used ?? 0);
+      const note = row?.exhausted_at ? " (free quota used up)" : tokens >= DEFAULT_MAX_TOKENS ? " (at the limit)" : "";
+      (note ? warn : ok)(`${name}: ${tokens.toLocaleString("en-US")} tokens, ${row?.searches_used ?? 0} searches${note}`);
+    }
+  }
 }
 
 console.log("\nAnonymous access (publishable key, must be blocked)");

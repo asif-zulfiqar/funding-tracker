@@ -6,7 +6,7 @@ import { validateInvestor, validateResource, validateStartup, type ValidationCon
 const SOURCE = "https://example.com/news/acme-seed";
 const ctx: ValidationContext = {
   sources: buildSourceSet([SOURCE, "https://example.com/vc/list"]),
-  lookback: { from: "2026-10-01", to: "2026-12-24" },
+  lookback: { from: "2026-09-24", to: "2026-12-24" },
   country: "AE",
 };
 
@@ -47,12 +47,12 @@ describe("validateStartup", () => {
     ["no source", { source_url: null }, "missing or invalid source_url"],
     ["Series A", { stage: "series_a" }, "stage is not pre-seed or seed"],
     ["unknown stage", { stage: null }, "stage is not pre-seed or seed"],
-    ["date before lookback", { announced_at: "2026-09-30" }, "announced_at outside lookback"],
+    ["date before lookback", { announced_at: "2026-09-23" }, "announced_at outside lookback"],
     ["date after today", { announced_at: "2026-12-25" }, "announced_at outside lookback"],
     ["no date", { announced_at: null }, "missing or invalid announced_at"],
     ["month only", { announced_at: "2026-12" }, "missing or invalid announced_at"],
     ["impossible date", { announced_at: "2026-11-31" }, "missing or invalid announced_at"],
-    ["country not stated", { country_code: null }, "country not stated"],
+    ["no location at all", { country_code: null, city: null }, "no location stated"],
     ["other country", { country_code: "SA" }, "country does not match task"],
     ["no name", { startup_name: "  " }, "missing name"],
   ];
@@ -61,6 +61,24 @@ describe("validateStartup", () => {
       assert.deepEqual(validateStartup(startup(over), ctx, "ai"), { ok: false, reason });
     });
   }
+
+  test("keeps the first day of the lookback", () => {
+    assert.equal(validateStartup(startup({ announced_at: "2026-09-24" }), ctx, "ai").ok, true);
+  });
+
+  test("city without country (ambiguous city) is kept with country null", () => {
+    const r = validateStartup(startup({ country_code: null, city: "Hyderabad" }), ctx, "ai");
+    assert.equal(r.ok, true);
+    if (!r.ok) return;
+    assert.equal(r.value.country, null);
+    assert.equal(r.value.city, "Hyderabad");
+    assert.ok(r.warnings.some((w) => w.includes("country unknown")));
+  });
+
+  test("country taken from a stated city is accepted when it matches the task", () => {
+    const r = validateStartup(startup({ country_code: "ae", city: "Abu Dhabi" }), ctx, "ai");
+    assert.equal(r.ok && r.value.country, "AE");
+  });
 
   test("never keeps an amount without its currency", () => {
     const r = validateStartup(startup({ currency: null }), ctx, "ai");

@@ -1,59 +1,80 @@
-// Qwen through the OpenAI-compatible Responses API, with its built-in web search.
-// Docs: https://www.alibabacloud.com/help/en/model-studio/web-search
+// Qwen through the native DashScope HTTP API, with enable_search (free "max" strategy).
+// Docs: https://help.aliyun.com/en/model-studio/web-search
 // Scripts only: uses AI_API_KEY. Never log the key.
 
-import OpenAI from "openai";
 import { requireEnv } from "../env.ts";
-import { countSearches, extractSources, readOutputText, readTokenUsage, type TokenUsage } from "./sources.ts";
+import {
+  buildRequestBody,
+  ENDPOINT_PATHS,
+  parseResponseBody,
+  resolveModel,
+  type SearchResult,
+} from "./dashscope.ts";
+import { checkBaseUrl } from "./guards.ts";
 
 export interface AiConfig {
   apiKey: string;
-  baseURL: string;
-  /** From AI_MODELS, comma-separated. The first is used; retries move to the next one. */
+  /** Ends with /api/v1, no trailing slash. */
+  baseUrl: string;
+  /** From AI_MODELS, comma-separated, in order of use. Entries may end in @text or @multimodal. */
   models: string[];
 }
 
 export function loadAiConfig(): AiConfig {
+  const baseUrl = requireEnv("AI_BASE_URL").replace(/\/+$/, "");
+  const problem = checkBaseUrl(baseUrl);
+  if (problem) throw new Error(problem);
   const models = requireEnv("AI_MODELS")
     .split(",")
     .map((m) => m.trim())
     .filter(Boolean);
   if (models.length === 0) throw new Error("AI_MODELS has no model names");
-  return { apiKey: requireEnv("AI_API_KEY"), baseURL: requireEnv("AI_BASE_URL"), models };
-}
-
-export function createAiClient(config: AiConfig): OpenAI {
-  // Retries are done by collect.ts, so each one is counted against the search limit.
-  return new OpenAI({ apiKey: config.apiKey, baseURL: config.baseURL, timeout: 300_000, maxRetries: 0 });
+  return { apiKey: requireEnv("AI_API_KEY"), baseUrl, models };
 }
 
 export interface AiAnswer {
   text: string;
-  sources: string[];
+  sources: SearchResult[];
   searches: number;
-  tokens: TokenUsage;
+  tokens: { input: number; output: number; total: number };
 }
 
-const MAX_OUTPUT_TOKENS = 12_000;
+const MIN_GAP_MS = 1_000; // at most 1 call per second
+const TIMEOUT_MS = 300_000;
+let lastCallAt = 0;
 
-/** One call with web search. */
-export async function askWithSearch(client: OpenAI, model: string, prompt: string): Promise<AiAnswer> {
-  const response = await client.responses.create({
-    model,
-    input: prompt,
-    tools: [{ type: "web_search" }],
-    max_output_tokens: MAX_OUTPUT_TOKENS,
+async function pace(): Promise<void> {
+  const wait = lastCallAt + MIN_GAP_MS - Date.now();
+  if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+  lastCallAt = Date.now();
+}
+
+/**
+ * One call. With search=true it sends enable_search with search_strategy "max", forced_search
+ * and enable_source; with search=false it sends no search at all (used to fix JSON format).
+ * Throws DashScopeError on an API error.
+ */
+export async function askModel(config: AiConfig, modelEntry: string, prompt: string, search: boolean): Promise<AiAnswer> {
+  const { model, kind } = resolveModel(modelEntry);
+  const body = buildRequestBody(kind, model, prompt, search); // throws if it could be paid
+  await pace();
+  const response = await fetch(`${config.baseUrl}${ENDPOINT_PATHS[kind]}`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${config.apiKey}`,
+      "Content-Type": "application/json",
+      Accept: "text/event-stream",
+      "X-DashScope-SSE": "enable",
+    },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(TIMEOUT_MS),
   });
+  const parsed = parseResponseBody(response.status, await response.text());
   return {
-    text: readOutputText(response),
-    sources: extractSources(response.output),
-    searches: countSearches(response),
-    tokens: readTokenUsage(response),
+    text: parsed.text,
+    sources: search ? parsed.searchResults : [],
+    // The count is set during intent detection; with forced_search there is at least one search.
+    searches: search ? (parsed.searchCount ?? 1) : 0,
+    tokens: parsed.tokens,
   };
-}
-
-/** One call without any tools, used only to fix the JSON format of an earlier answer. */
-export async function askWithoutSearch(client: OpenAI, model: string, prompt: string): Promise<AiAnswer> {
-  const response = await client.responses.create({ model, input: prompt, max_output_tokens: MAX_OUTPUT_TOKENS });
-  return { text: readOutputText(response), sources: [], searches: 0, tokens: readTokenUsage(response) };
 }
