@@ -107,13 +107,38 @@ scripts on your computer.
 | `npm run lint` | Runs ESLint |
 | `npm run typecheck` | Runs the TypeScript compiler |
 | `npm run check` | Checks `.env.local` and the database connection |
-| `npm run probe:gdelt` | Sends 4 test queries to the GDELT DOC 2.0 API and saves the raw results to `data/gdelt-probe/`. Writes nothing to the database. |
+| `npm test` | Runs the unit tests in `scripts/` with Node's built-in test runner |
+| `npm run probe:gal` | Tests the GDELT Article List files for 1 July and 7 December 2026 (see below). Writes nothing to the database. |
+| `npm run probe:gdelt` | Old test of the GDELT DOC 2.0 search API. That API blocked us; do not run it again. |
 
 ## Data sources
 
-News search uses the [GDELT Project](https://www.gdeltproject.org/) DOC 2.0 API. GDELT data is
-free for any use, including commercial use, as long as it is credited with a link to
+News comes from the [GDELT Project](https://www.gdeltproject.org/). GDELT data is free for any
+use, including commercial use, as long as it is credited with a link to
 https://www.gdeltproject.org/. The dashboard must show the same credit.
+
+### GDELT Article List (current)
+
+GDELT publishes one gzipped JSON-lines file per UTC minute at
+`https://data.gdeltproject.org/gdeltv3/gal/YYYYMMDDHHMM00.gal.json.gz`, listing the articles it
+saw (date, url, domain, title, desc, lang and more). Many minutes have no file, so a 404 is
+normal. Docs: https://blog.gdeltproject.org/announcing-the-gdelt-article-list-rss-feed/.
+data.gdeltproject.org has no robots.txt.
+
+`npm run probe:gal`:
+
+- downloads every minute of the two test days, one file at a time with a short pause;
+- keeps an article only if it is English and its title + desc mention seed/pre-seed, a funding
+  word and an AI word (`scripts/lib/gal-filter.ts`, tested in `gal-filter.test.ts`);
+- saves only the matching articles to `data/gal-probe/<day>/matches.jsonl`, never whole files;
+- stops at once on HTTP 403 or 429, or after 5 connection failures in a row;
+- saves progress after every file, so running it again resumes where it stopped. Delete
+  `data/gal-probe/` to start over.
+
+### GDELT DOC 2.0 API (dropped)
+
+The search API answered with HTTP 429 and then refused connections, even at one request a
+minute. It is not used.
 
 FinSMEs, Crunchbase and LinkedIn are never scraped.
 
@@ -123,4 +148,4 @@ FinSMEs, Crunchbase and LinkedIn are never scraped.
   keys or collected data.
 - A value the source does not state is stored as null, never guessed.
 - Every funding round links to at least one source article.
-- Crunchbase and LinkedIn are never scraped; robots.txt and crawl delays are respected.
+- FinSMEs, Crunchbase and LinkedIn are never scraped; robots.txt and crawl delays are respected.

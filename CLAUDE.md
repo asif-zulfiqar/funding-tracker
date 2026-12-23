@@ -23,7 +23,19 @@ time. Do not add a daily job, cron or GitHub Actions.
 - `npm run dev` / `npm run build` dashboard
 - `npm run lint` / `npm run typecheck` checks
 - `npm run check` checks `.env.local` and that every table can be reached
-- `npm run probe:gdelt` test queries against the GDELT DOC 2.0 API; saves raw results to `data/`, writes nothing to the database
+- `npm test` unit tests in `scripts/` (Node's built-in test runner, `*.test.ts`)
+- `npm run probe:gal` tests the GDELT Article List files for two days; saves only matching articles to `data/gal-probe/`, resumable, writes nothing to the database
+- `npm run probe:gdelt` old DOC 2.0 API test. That API blocked us: do not run it again
+
+## Data source
+
+News comes from the GDELT Article List (GAL): one gzipped JSON-lines file per UTC minute at
+`https://data.gdeltproject.org/gdeltv3/gal/YYYYMMDDHHMM00.gal.json.gz` (404 = no file that minute).
+- Download one file at a time, never in parallel, with a pause between requests.
+- Stop the whole run on HTTP 403 or 429, or after 5 connection failures in a row. Never try to get around a block.
+- Process files in memory; save only matching articles in `data/`.
+- The keyword filter lives in `scripts/lib/gal-filter.ts`; change its tests with it.
+- Do not use the GDELT DOC 2.0 search API (api.gdeltproject.org): it blocked us.
 
 Scripts run with Node's built-in TypeScript support (Node 22.18 or later), so imports inside
 `scripts/` and `shared/` use relative paths with the `.ts` extension, `import type` for
