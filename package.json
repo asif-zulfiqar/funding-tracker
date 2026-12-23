@@ -16,6 +16,7 @@
     "test": "node --test \"scripts/**/*.test.ts\"",
     "collect": "node scripts/collect.ts",
     "import:vc": "node scripts/import-vc.ts",
+    "import:sec": "node scripts/import-sec.ts",
     "verify": "node scripts/verify.ts",
     "export:vc": "node scripts/export-vc.ts"
   },

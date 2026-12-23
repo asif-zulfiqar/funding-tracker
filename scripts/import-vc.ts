@@ -1,13 +1,14 @@
 // npm run import:vc
-// Imports data/vc-seed.csv (name, country, source_url) into investors as unverified,
-// unchecked VC firms. Firms already in the database (same normalized name) are skipped,
-// and so are repeats inside the file. Nothing is fetched and the AI is not called.
+// Imports data/vc-seed.csv (name, country, source_url, and an optional website) into investors
+// as unverified, unchecked VC firms. Firms already in the database (same normalized name) are
+// skipped, and so are repeats inside the file; a saved firm with no website gets the file's
+// website (a saved value is never overwritten). Nothing is fetched and the AI is not called.
 
 import { existsSync, readFileSync } from "node:fs";
 import { parseCsv } from "./lib/csv.ts";
 import { loadLocalEnv, missingVars, redactSecrets } from "./lib/env.ts";
 import { createScriptClient } from "./lib/supabase.ts";
-import { planImport } from "./lib/verify/vc-firms.ts";
+import { planImport, type ExistingFirm } from "./lib/verify/vc-firms.ts";
 
 const SEED_FILE = "data/vc-seed.csv";
 const PAGE = 1000;
@@ -23,16 +24,18 @@ async function main(): Promise<void> {
   const rows = parseCsv(readFileSync(SEED_FILE, "utf8"));
   const db = createScriptClient();
 
-  // Every investor name already saved, page by page.
-  const existing = new Set<string>();
+  // Every investor already saved, page by page.
+  const existing = new Map<string, ExistingFirm>();
   for (let from = 0; ; from += PAGE) {
     const { data, error } = await db
       .from("investors")
-      .select("normalized_name")
+      .select("id, normalized_name, website")
       .order("normalized_name")
       .range(from, from + PAGE - 1);
     if (error) throw new Error(`read investors: ${error.message}`);
-    for (const r of data as { normalized_name: string }[]) existing.add(r.normalized_name);
+    for (const r of data as { id: string; normalized_name: string; website: string | null }[]) {
+      existing.set(r.normalized_name, { id: r.id, website: r.website });
+    }
     if (data.length < PAGE) break;
   }
 
@@ -47,6 +50,7 @@ async function main(): Promise<void> {
         normalized_name: r.normalizedName,
         type: "vc",
         country: r.country,
+        website: r.website,
         source_url: r.sourceUrl,
         status: "unverified",
         check_status: "unchecked",
@@ -55,10 +59,24 @@ async function main(): Promise<void> {
     if (error) throw new Error(`insert investors: ${error.message}`);
   }
 
+  // Fill a missing website only; .is("website", null) keeps a value saved meanwhile.
+  let websitesFilled = 0;
+  for (const fill of plan.websiteFills) {
+    const { data, error } = await db
+      .from("investors")
+      .update({ website: fill.website })
+      .eq("id", fill.id)
+      .is("website", null)
+      .select("id");
+    if (error) throw new Error(`fill website of ${fill.name}: ${error.message}`);
+    websitesFilled += data?.length ?? 0;
+  }
+
   console.log(`\nRead ${rows.length - 1} row(s) from ${SEED_FILE}`);
   console.log(`  imported:                ${plan.toInsert.length}`);
   console.log(`  already in the database: ${plan.duplicatesInDatabase.length}`);
   console.log(`  repeated in the file:    ${plan.duplicatesInFile.length}`);
+  console.log(`  websites filled in:      ${websitesFilled} (saved firms that had none)`);
   console.log(`  invalid rows:            ${plan.invalid.length}`);
   if (plan.duplicatesInDatabase.length > 0) {
     console.log(`  skipped (already saved): ${plan.duplicatesInDatabase.map((r) => r.name).join(", ")}`);

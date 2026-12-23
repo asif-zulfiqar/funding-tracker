@@ -166,27 +166,55 @@ npm run collect -- --only vc_firms --countries PK,AE,QA,SA   # only these task k
 
 ## VC firms: import, verify, export
 
-Finding a firm's name is not enough. These three commands build a confirmed list of VC firms,
-each checked on the firm's own website.
+Finding a firm's name is not enough. These commands build a confirmed list of VC firms: each one
+is confirmed by an SEC record or checked on the firm's own website.
 
 ### 1. Import your own list (optional)
 
 Put candidates in `data/vc-seed.csv` (the `data/` folder is git-ignored), with this first line:
 
 ```csv
-name,country,source_url
-Example Ventures,PK,https://example.com/article-about-it
+name,country,source_url,website
+Example Ventures,PK,https://example.com/article-about-it,example-ventures.com
 ```
 
-`country` is a 2-letter code; `source_url` may be empty. Then:
+`country` is a 2-letter code; `source_url` and `website` may be empty, and the `website` column
+may be left out. A website on a directory, news or social site (LinkedIn, Crunchbase and the
+like) is reported and left out. Then:
 
 ```bash
 npm run import:vc
 ```
 
 Firms are saved as `unverified` and `unchecked`. A firm whose name (ignoring case, punctuation
-and words like Ltd) is already saved, or repeats earlier in the file, is skipped. The command
-prints how many were imported and skipped.
+and words like Ltd) is already saved, or repeats earlier in the file, is skipped; if the saved
+firm has no website and the file gives one, the website is filled in. A saved value is never
+overwritten. The command prints how many were imported, skipped and filled.
+
+### 1b. Import VC firms from the SEC (US and others)
+
+Download the SEC's monthly **Exempt Investment Advisers** CSV file (Form ADV data for exempt
+reporting advisers) and save it as `data/sec-exempt-advisers.csv`. Then:
+
+```bash
+npm run import:sec -- --dry-run   # reads the file, prints counts, touches nothing
+npm run import:sec                # saves to Supabase
+```
+
+- A row is kept only if item 2.B(1) is `Y` (adviser solely to venture capital funds), the main
+  office country is one of our 8 countries, the latest filing is within 12 months of the newest
+  filing in the file, and the firm has a website of its own.
+- Website cells can hold several values or an email: the first real host is used, never an
+  email, @handle, profile page, or social or directory site. Only the site root is kept.
+- Repeats (same website host or same name) keep the newest filing.
+- Firms are saved as type `vc`, status `unverified`, check status `confirmed` with the reason
+  "SEC Form ADV item 2.B(1): adviser solely to venture capital funds; website not opened", and
+  the firm's SEC page (`https://adviserinfo.sec.gov/firm/summary/<CRD>`) as source and evidence.
+- A firm already saved (same name, or same website) only gets its empty fields filled; it is
+  marked confirmed only if it was not confirmed already. Running it twice changes nothing.
+- Phone numbers, street addresses and people's names in the file are never read or saved.
+- The SEC file says what a firm told the SEC, not that it invests in AI startups. `npm run verify`
+  skips these firms, because they are already confirmed.
 
 ### 2. Verify on the firm's own website
 
@@ -225,8 +253,8 @@ npm run export:vc -- --countries PK,AE,QA,SA
 ```
 
 Writes `data/vc-firms.csv`: name, country, invests in, stages, focus, website, LinkedIn, contact
-page, last investment, check status, reason, evidence URL, checked date. Confirmed firms come
-first, then needs_review, then unchecked.
+page, last investment, check status, confirmed by (`SEC record` or `Firm website`), reason,
+evidence URL, checked date. Confirmed firms come first, then needs_review, then unchecked.
 
 ## Turn off public sign-ups
 
@@ -266,6 +294,7 @@ scripts on your computer.
 | `npm run collect -- --test` | Runs 4 sample tasks and prints the results. Writes nothing to the database. |
 | `npm run collect` | Runs the collection and saves to Supabase (`--max-searches N`, default 50; `--max-tokens N` per model, default 900,000; `--only` kinds; `--countries` codes). Refuses to run from 9 January 2027 (UTC+8). |
 | `npm run import:vc` | Imports `data/vc-seed.csv` as unchecked VC firms, skipping duplicates |
+| `npm run import:sec` | Imports VC-only advisers from `data/sec-exempt-advisers.csv` as confirmed by the SEC record (`--dry-run` touches nothing) |
 | `npm run verify` | Checks unchecked VC firms on their own websites (`--countries`, `--max-searches N`, `--max-tokens N`, `--limit N`) |
 | `npm run export:vc` | Writes `data/vc-firms.csv` (`--countries`), confirmed firms first |
 

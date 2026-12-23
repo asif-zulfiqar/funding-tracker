@@ -3,6 +3,8 @@
 
 import { COUNTRIES, type CheckStatus, type CountryCode } from "../../../shared/constants.ts";
 import { normalizeName } from "../collect/names.ts";
+import { cleanWebsite } from "../import/websites.ts";
+import { websiteRejection } from "./website.ts";
 
 // --- Import ----------------------------------------------------------------
 
@@ -12,31 +14,51 @@ export interface SeedRow {
   normalizedName: string;
   country: string;
   sourceUrl: string | null;
+  /** Site root from the optional website column, or null. */
+  website: string | null;
+}
+
+export interface ExistingFirm {
+  id: string;
+  website: string | null;
 }
 
 export interface ImportPlan {
   toInsert: SeedRow[];
   duplicatesInDatabase: SeedRow[];
   duplicatesInFile: SeedRow[];
+  /** Firms already saved without a website, to which the file gives one. */
+  websiteFills: { id: string; name: string; website: string }[];
   invalid: { line: number; reason: string }[];
   warnings: { line: number; message: string }[];
 }
 
 const REQUIRED_COLUMNS = ["name", "country", "source_url"] as const;
 
+/** The website cell as a site root, or the reason it cannot be used. */
+export function seedWebsite(raw: string): { website: string } | { reason: string } {
+  const cleaned = cleanWebsite(raw);
+  if (cleaned.ok) return { website: cleaned.website };
+  const withScheme = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+  return { reason: websiteRejection(withScheme) ?? "not a firm's own web address (an email, profile or social address?)" };
+}
+
 /**
- * Plans the import of seed rows (first row = header: name, country, source_url).
- * Rows whose normalized name is already in the database or earlier in the file are skipped.
+ * Plans the import of seed rows (first row = header: name, country, source_url, and an
+ * optional website). Rows whose normalized name is already in the database or earlier in the
+ * file are skipped; a saved firm with no website gets the file's website.
  */
-export function planImport(rows: string[][], existingNames: ReadonlySet<string>): ImportPlan {
-  const plan: ImportPlan = { toInsert: [], duplicatesInDatabase: [], duplicatesInFile: [], invalid: [], warnings: [] };
+export function planImport(rows: string[][], existing: ReadonlyMap<string, ExistingFirm>): ImportPlan {
+  const plan: ImportPlan = { toInsert: [], duplicatesInDatabase: [], duplicatesInFile: [], websiteFills: [], invalid: [], warnings: [] };
   if (rows.length === 0) throw new Error("the file is empty");
   const header = rows[0].map((h) => h.trim().toLowerCase());
   const missing = REQUIRED_COLUMNS.filter((c) => !header.includes(c));
   if (missing.length > 0) throw new Error(`missing column(s): ${missing.join(", ")}. The first line must be: name,country,source_url`);
   const col = (name: (typeof REQUIRED_COLUMNS)[number]) => header.indexOf(name);
+  const websiteCol = header.indexOf("website");
 
-  const seen = new Set<string>();
+  const kept = new Map<string, SeedRow>();
+  const filled = new Set<string>();
   rows.slice(1).forEach((fields, i) => {
     const line = i + 2;
     const name = (fields[col("name")] ?? "").trim();
@@ -58,11 +80,28 @@ export function planImport(rows: string[][], existingNames: ReadonlySet<string>)
       if (!sourceUrl) plan.warnings.push({ line, message: `source_url "${rawUrl}" is not a web address; saved without it` });
     }
 
-    const row: SeedRow = { line, name, normalizedName, country, sourceUrl };
-    if (existingNames.has(normalizedName)) plan.duplicatesInDatabase.push(row);
-    else if (seen.has(normalizedName)) plan.duplicatesInFile.push(row);
-    else {
-      seen.add(normalizedName);
+    let website: string | null = null;
+    const rawWebsite = websiteCol >= 0 ? (fields[websiteCol] ?? "").trim() : "";
+    if (rawWebsite) {
+      const result = seedWebsite(rawWebsite);
+      if ("website" in result) website = result.website;
+      else plan.warnings.push({ line, message: `website "${rawWebsite}" not used: ${result.reason}; saved without it` });
+    }
+
+    const row: SeedRow = { line, name, normalizedName, country, sourceUrl, website };
+    const saved = existing.get(normalizedName);
+    const earlier = kept.get(normalizedName);
+    if (saved) {
+      plan.duplicatesInDatabase.push(row);
+      if (website && saved.website === null && !filled.has(saved.id)) {
+        filled.add(saved.id);
+        plan.websiteFills.push({ id: saved.id, name, website });
+      }
+    } else if (earlier) {
+      plan.duplicatesInFile.push(row);
+      if (!earlier.website && website) earlier.website = website;
+    } else {
+      kept.set(normalizedName, row);
       plan.toInsert.push(row);
     }
   });
@@ -101,7 +140,7 @@ export interface VcFirmRow {
 
 export const EXPORT_HEADER = [
   "name", "country", "invests in", "stages", "focus", "website", "LinkedIn", "contact page",
-  "last investment", "check status", "reason", "evidence URL", "checked date",
+  "last investment", "check status", "confirmed by", "reason", "evidence URL", "checked date",
 ];
 
 const STATUS_ORDER: Record<CheckStatus, number> = { confirmed: 0, needs_review: 1, unchecked: 2 };
@@ -113,6 +152,15 @@ function evidenceUrl(evidence: unknown): string | null {
     return typeof url === "string" ? url : null;
   }
   return null;
+}
+
+/** "SEC record" or "Firm website" for a confirmed firm; empty otherwise. */
+export function confirmedBy(firm: Pick<VcFirmRow, "check_status" | "check_evidence">): string {
+  if (firm.check_status !== "confirmed") return "";
+  const kind = typeof firm.check_evidence === "object" && firm.check_evidence !== null
+    ? (firm.check_evidence as { kind?: unknown }).kind
+    : undefined;
+  return kind === "sec_adv" ? "SEC record" : "Firm website";
 }
 
 /** Export rows: confirmed first, then needs_review, then unchecked; then country order, then name. */
@@ -137,6 +185,7 @@ export function buildExportRows(firms: readonly VcFirmRow[]): string[][] {
       f.contact_url ?? "",
       f.last_investment ?? "",
       f.check_status,
+      confirmedBy(f),
       f.check_reason ?? "",
       evidenceUrl(f.check_evidence) ?? "",
       f.checked_at ? f.checked_at.slice(0, 10) : "",

@@ -28,9 +28,10 @@ or GitHub Actions.
 - `npm test` unit tests in `scripts/` (Node's built-in test runner, `*.test.ts`)
 - `npm run collect -- --test` 4 sample tasks, prints results, writes nothing. Never run the full `npm run collect` unless the owner asks
 - `npm run collect` full collection to Supabase (`--max-searches N`, default 50; `--max-tokens N` per model, default 900000); resumes from `collect_tasks`. Filters: `--only vc_firms,angels` (task kinds) and `--countries PK,AE` (codes; leaves out global tasks)
-- `npm run import:vc` imports `data/vc-seed.csv` (name,country,source_url) as unverified, unchecked VC firms; skips names already saved or repeated
+- `npm run import:vc` imports `data/vc-seed.csv` (name,country,source_url, optional website) as unverified, unchecked VC firms; skips names already saved or repeated; fills a saved firm's website only when it is null
+- `npm run import:sec` imports VC-only advisers (Form ADV 2B(1) = Y) from `data/sec-exempt-advisers.csv` as confirmed by the SEC record; `--dry-run` prints counts and touches nothing. Safe to run twice
 - `npm run verify` checks unchecked VC firms on their own websites (`--countries`, `--max-searches N` for website searches, `--max-tokens N`, `--limit N`); resumes by itself
-- `npm run export:vc` writes `data/vc-firms.csv` (`--countries`), confirmed firms first
+- `npm run export:vc` writes `data/vc-firms.csv` (`--countries`), confirmed firms first, with a "confirmed by" column (SEC record or Firm website)
 
 ## Collection
 
@@ -47,6 +48,13 @@ or GitHub Actions.
 - A missing website costs one free search; directories, news sites, social sites, Crunchbase and LinkedIn are never accepted as a firm's website, and the site must be among that search's results.
 - Qwen reads the fetched text with search off. Every answer needs a short quote and page URL; code drops any answer whose quote is not in that page's fetched text.
 - confirmed only if all four pass: the site opens, the name matches, a quote shows it invests in startups, a quote or address shows the country. Otherwise needs_review with a clear reason.
+
+## SEC import (`npm run import:sec`)
+
+- Reads the SEC's monthly "Exempt Investment Advisers" CSV (windows-1252, 171 columns), saved by the owner as `data/sec-exempt-advisers.csv`. Code: `scripts/import-sec.ts`, `scripts/lib/import/` (sec, websites). Tests use made-up rows only; never put real SEC rows in the repo.
+- Columns are found by header name, never by position; a missing column stops the import. Only name, main office country, website, latest filing date, 2B(1), SEC# and CRD are read: never phone numbers, street addresses or people's names.
+- Kept: 2B(1) = Y, main office country is one of our 8, latest filing within 12 months of the newest filing in the file, and a website of its own (first usable host in the cell; never an email, handle, profile page, or a site `websiteRejection` refuses). Repeats by website host or normalized name keep the newest filing.
+- Saved as type vc, status unverified, check_status confirmed (the SEC record is the evidence; the website is not opened), source_url `https://adviserinfo.sec.gov/firm/summary/<CRD>`. Saved firms (same normalized name, else same website host): fill nulls only; set confirmed only if not already confirmed. Inserts in batches of 500.
 
 ## Zero cost (must spend nothing)
 - Search only with `enable_search: true` and `search_options` { search_strategy: "max", forced_search: true, enable_source: true }. Never `search_strategy` "agent" or "agent_max", never the `web_search` tool, never any `tools` list: all are paid. `assertFreeRequest` checks every request; keep `guards.test.ts` passing.
