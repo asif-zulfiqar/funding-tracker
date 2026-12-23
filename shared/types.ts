@@ -4,6 +4,7 @@
 import type {
   ArticleStatus,
   Category,
+  CheckStatus,
   CountryCode,
   InvestorStage,
   InvestorType,
@@ -68,6 +69,18 @@ export interface Investor {
   focus: string[] | null;
   source_url: string | null;
   status: ReviewStatus;
+  /** Countries it invests in (ISO 3166-1 alpha-2), as stated by a source. */
+  invests_in: string[] | null;
+  /** Only when linked on the firm's own website. */
+  linkedin_url: string | null;
+  contact_url: string | null;
+  portfolio_url: string | null;
+  last_investment: string | null;
+  check_status: CheckStatus;
+  check_reason: string | null;
+  /** Pages fetched and the verified quotes behind each answer. */
+  check_evidence: unknown;
+  checked_at: Timestamp | null;
   created_at: Timestamp;
 }
 

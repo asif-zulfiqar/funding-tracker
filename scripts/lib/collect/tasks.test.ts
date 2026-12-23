@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildTasks, buildTestTasks, lookbackPeriod } from "./tasks.ts";
+import { buildTasks, buildTestTasks, filterTasks, lookbackPeriod, parseCountries, parseOnly } from "./tasks.ts";
 
 const today = new Date("2026-12-24T10:00:00Z");
 
@@ -30,25 +30,61 @@ test("task keys stay the same from one day to the next, so a run can resume", ()
   assert.deepEqual([...day2].filter((k) => !day1.has(k)), []);
 });
 
-test("task list: 8 countries x (4 month slices x 2 categories + 5 others) + 2 global", () => {
+test("task list: 8 countries x (3 VC + 4 others + 4 month slices x 2 categories) + 2 global", () => {
   const tasks = buildTasks(today);
-  assert.equal(tasks.length, 8 * (4 * 2 + 5) + 2);
+  assert.equal(tasks.length, 8 * (3 + 4 + 4 * 2) + 2);
   assert.equal(new Set(tasks.map((t) => t.key)).size, tasks.length);
 });
 
-test("tasks run in country order, Pakistan first, global last", () => {
+test("tasks run in country order PK, AE, QA, SA, then US, GB, CA, AU; global last", () => {
   const tasks = buildTasks(today);
   const countryOrder = [...new Set(tasks.map((t) => t.country ?? "global"))];
-  assert.deepEqual(countryOrder, ["PK", "AE", "SA", "QA", "US", "GB", "CA", "AU", "global"]);
-  assert.equal(tasks[0].key, "startups:PK:voice_ai:2026-12");
-  assert.equal(tasks[1].key, "startups:PK:ai:2026-12");
+  assert.deepEqual(countryOrder, ["PK", "AE", "QA", "SA", "US", "GB", "CA", "AU", "global"]);
   assert.deepEqual(tasks.slice(-2).map((t) => t.key), ["grants:global", "credits:global"]);
 });
 
+test("inside a country: 3 VC firm searches first, then angels, accelerators, directories, grants, startups last", () => {
+  const pk = buildTasks(today).filter((t) => t.country === "PK");
+  assert.deepEqual(pk.slice(0, 7).map((t) => t.key), [
+    "vc_firms:PK:based",
+    "vc_firms:PK:ai_seed",
+    "vc_firms:PK:association",
+    "angels:PK",
+    "accelerators:PK",
+    "directories:PK",
+    "grants:PK",
+  ]);
+  assert.ok(pk.slice(7).every((t) => t.kind === "startups"));
+  assert.equal(pk[7].key, "startups:PK:voice_ai:2026-12");
+});
+
+test("filters: --only and --countries", () => {
+  const all = buildTasks(today);
+  const vc = filterTasks(all, { only: ["vc_firms"], countries: ["PK", "AE", "QA", "SA"] });
+  assert.equal(vc.length, 12);
+  assert.deepEqual([...new Set(vc.map((t) => t.country))], ["PK", "AE", "QA", "SA"]);
+  assert.ok(vc.every((t) => t.kind === "vc_firms"));
+
+  // A country list leaves out global tasks.
+  assert.deepEqual(filterTasks(all, { only: ["grants"], countries: ["GB"] }).map((t) => t.key), ["grants:GB"]);
+  // Without a country list, global tasks stay.
+  assert.deepEqual(filterTasks(all, { only: ["credits"], countries: null }).map((t) => t.key), ["credits:global"]);
+  assert.equal(filterTasks(all, { only: null, countries: null }).length, all.length);
+});
+
+test("parseOnly and parseCountries accept lists and reject unknown values", () => {
+  assert.deepEqual(parseOnly("vc_firms, Angels,vc_firms"), ["vc_firms", "angels"]);
+  assert.deepEqual(parseCountries("pk,AE, qa,SA"), ["PK", "AE", "QA", "SA"]);
+  assert.throws(() => parseOnly("vc"), /unknown task kind "vc".*vc_firms/);
+  assert.throws(() => parseOnly(""), /--only/);
+  assert.throws(() => parseCountries("PK,XX"), /unknown country code "XX".*PK/);
+  assert.throws(() => parseCountries(","), /--countries/);
+});
+
 // Same order as the full run: Pakistan before UAE, global last.
-test("--test runs the UAE startup tasks for the latest month, Pakistan VC firms and startup credits", () => {
+test("--test runs Pakistan VC firms, the UAE startup tasks for the latest month and startup credits", () => {
   assert.deepEqual(buildTestTasks(today).map((t) => t.key), [
-    "vc_firms:PK",
+    "vc_firms:PK:based",
     "startups:AE:voice_ai:2026-12",
     "startups:AE:ai:2026-12",
     "credits:global",

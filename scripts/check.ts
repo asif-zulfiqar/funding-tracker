@@ -24,6 +24,11 @@ const AI_VARS = ["AI_API_KEY", "AI_BASE_URL", "AI_MODELS"] as const;
 const COLUMN_CHECKS = [
   { table: "investors", columns: "website, stages, focus, source_url, status", migration: "20261223000300" },
   { table: "model_usage", columns: "model, tokens_used, searches_used, exhausted_at", migration: "20261224000100" },
+  {
+    table: "investors",
+    columns: "invests_in, linkedin_url, contact_url, portfolio_url, last_investment, check_status, check_reason, check_evidence, checked_at",
+    migration: "20261224000200",
+  },
 ] as const;
 
 let failed = false;

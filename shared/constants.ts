@@ -2,12 +2,12 @@
 // The database check constraints in supabase/migrations must allow the same values.
 // If you change a list here, add a migration that changes the matching constraint.
 
-/** Countries in scope, as ISO 3166-1 alpha-2 codes (stored in startups.country). */
+/** Countries in scope, as ISO 3166-1 alpha-2 codes (stored in startups.country), in run order. */
 export const COUNTRIES = [
   { code: "PK", name: "Pakistan" },
   { code: "AE", name: "United Arab Emirates" },
-  { code: "SA", name: "Saudi Arabia" },
   { code: "QA", name: "Qatar" },
+  { code: "SA", name: "Saudi Arabia" },
   { code: "US", name: "United States" },
   { code: "GB", name: "United Kingdom" },
   { code: "CA", name: "Canada" },
@@ -48,6 +48,10 @@ export type InvestorStage = (typeof INVESTOR_STAGES)[number];
 /** Kinds of founder resources (stored in resources.type). */
 export const RESOURCE_TYPES = ["directory", "accelerator", "incubator", "grant", "credit"] as const;
 export type ResourceType = (typeof RESOURCE_TYPES)[number];
+
+/** Result of npm run verify for a VC firm (stored in investors.check_status). */
+export const CHECK_STATUSES = ["unchecked", "confirmed", "needs_review"] as const;
+export type CheckStatus = (typeof CHECK_STATUSES)[number];
 
 export const TASK_STATUSES = ["pending", "running", "done", "failed"] as const;
 export type TaskStatus = (typeof TASK_STATUSES)[number];

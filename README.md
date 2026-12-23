@@ -78,13 +78,15 @@ The SQL files in `supabase/migrations` must be run in name order, once each.
 4. Open a new query, paste `supabase/migrations/20261223000300_investor_details_resources_tasks.sql`
    and click **Run**.
 5. Open a new query, paste `supabase/migrations/20261224000100_model_usage.sql` and click **Run**.
-6. Run `npm run check`. Every line should show `OK`.
+6. Open a new query, paste `supabase/migrations/20261224000200_investor_checks.sql` and click **Run**.
+7. Run `npm run check`. Every line should show `OK`.
 
 The first file creates the tables. The second turns on row level security: logged-in users can
 read and edit every table, and anonymous visitors get nothing. The third adds investor details
 (website, stages, focus, source, review status) and the `resources` and `collect_tasks` tables.
-The fourth adds `model_usage`, which keeps each AI model's token use across runs. All use the
-same access rules.
+The fourth adds `model_usage`, which keeps each AI model's token use across runs. The fifth adds
+the website-check columns to `investors` (`invests_in`, LinkedIn, contact and portfolio URLs,
+last investment, `check_status`, reason, evidence, date). All use the same access rules.
 
 ## Collect data
 
@@ -106,14 +108,21 @@ Then run the collection:
 npm run collect                          # stops after 50 searches
 npm run collect -- --max-searches 120    # a higher search limit
 npm run collect -- --max-tokens 500000   # a lower token limit per model (default 900,000)
+npm run collect -- --only vc_firms --countries PK,AE,QA,SA   # only these task kinds and countries
 ```
 
-- Tasks, in order, for Pakistan, UAE, Saudi Arabia, Qatar, USA, UK, Canada and Australia: Voice
-  AI startups and other AI-native startups with a pre-seed or seed round, for each calendar
-  month inside the lookback; then VC firms, angel investors, investor directories, accelerators
-  and incubators, and grants and zero-equity funding. Then two global tasks: zero-equity
-  funding, and startup credits (AWS, OpenAI, Deepgram, Clay, Google Cloud, Microsoft and
-  similar). 106 tasks in all.
+`--only` takes task kinds: `vc_firms`, `angels`, `accelerators`, `directories`, `grants`,
+`startups`, `credits`. `--countries` takes codes: `PK`, `AE`, `QA`, `SA`, `US`, `GB`, `CA`,
+`AU`. With `--countries`, the two global tasks are left out.
+
+- Tasks, in order, for Pakistan, UAE, Qatar, Saudi Arabia, then USA, UK, Canada and Australia.
+  In each country: VC firms (3 searches: firms based there; firms investing in AI, pre-seed or
+  seed there; members of the national VC association or official ecosystem portal), angel
+  investors, accelerators and incubators, investor directories, grants and zero-equity funding,
+  and last Voice AI startups and other AI-native startups with a pre-seed or seed round, for
+  each calendar month inside the lookback. Then two global tasks: zero-equity funding, and
+  startup credits (AWS, OpenAI, Deepgram, Clay, Google Cloud, Microsoft and similar). 122 tasks
+  in all.
 - The lookback starts exactly 3 months before today (24 Dec -> 24 Sep). Startup tasks are split
   by calendar month inside it (e.g. `startups:PK:ai:2026-09` covers 24-30 Sep), so task keys
   stay the same from day to day and a stopped run resumes.
@@ -155,6 +164,70 @@ npm run collect -- --max-tokens 500000   # a lower token limit per model (defaul
 - Angels: public professional details only. Emails and phone numbers are removed.
 - Everything is saved as `unverified`, for review in the dashboard.
 
+## VC firms: import, verify, export
+
+Finding a firm's name is not enough. These three commands build a confirmed list of VC firms,
+each checked on the firm's own website.
+
+### 1. Import your own list (optional)
+
+Put candidates in `data/vc-seed.csv` (the `data/` folder is git-ignored), with this first line:
+
+```csv
+name,country,source_url
+Example Ventures,PK,https://example.com/article-about-it
+```
+
+`country` is a 2-letter code; `source_url` may be empty. Then:
+
+```bash
+npm run import:vc
+```
+
+Firms are saved as `unverified` and `unchecked`. A firm whose name (ignoring case, punctuation
+and words like Ltd) is already saved, or repeats earlier in the file, is skipped. The command
+prints how many were imported and skipped.
+
+### 2. Verify on the firm's own website
+
+```bash
+npm run verify -- --countries PK,AE,QA,SA
+npm run verify -- --countries PK --limit 5 --max-searches 5   # a small first run
+```
+
+For each unchecked VC firm (based in, or investing in, the given countries):
+
+- If the website is missing, one free search (strategy `max`) looks for it. Directories, news
+  sites, social sites, Crunchbase and LinkedIn are never accepted, and the site must be among
+  that search's results. With `--max-searches` used up, such firms stay unchecked.
+- robots.txt is read first. Then at most 4 pages of the firm's own site: home, about,
+  portfolio and contact (only those the site links). If the home page links a terms page, it is
+  read before the others; if it forbids automated access, nothing from the site is used.
+- One request at a time, at least 2 seconds apart (longer if robots.txt asks), 20 second
+  timeout, at most 2 MB a page. A block or CAPTCHA page is never worked around.
+- Qwen reads the page text with search **off** and answers in JSON, with a short exact quote
+  and the page URL for each answer. The script checks that each quote really is in that page's
+  text, and drops the answer if not.
+- **confirmed** only if all four pass: the site opens, the name is on the site, a quote shows
+  it invests in startups, and a quote or address shows the country. Otherwise **needs_review**
+  with the reason, for example `site did not open (HTTP 404)`, `blocked by robots.txt`,
+  `terms forbid automated access` or `country not stated`.
+- LinkedIn, contact and portfolio URLs are saved only when linked on the firm's own site.
+  LinkedIn is never opened. Emails and phone numbers are never saved.
+- Known values are never overwritten. Every firm stays `unverified` for your review.
+- Stop any time with Ctrl+C; the next run continues with the firms still unchecked. The same
+  zero-cost guards as `collect` apply (free search only, model fallback, `--max-tokens`).
+
+### 3. Export
+
+```bash
+npm run export:vc -- --countries PK,AE,QA,SA
+```
+
+Writes `data/vc-firms.csv`: name, country, invests in, stages, focus, website, LinkedIn, contact
+page, last investment, check status, reason, evidence URL, checked date. Confirmed firms come
+first, then needs_review, then unchecked.
+
 ## Turn off public sign-ups
 
 Only people you add by hand should be able to log in.
@@ -191,7 +264,10 @@ scripts on your computer.
 | `npm test` | Runs the unit tests in `scripts/` with Node's built-in test runner |
 | `npm run check` | Checks `.env.local` and the database |
 | `npm run collect -- --test` | Runs 4 sample tasks and prints the results. Writes nothing to the database. |
-| `npm run collect` | Runs the collection and saves to Supabase (`--max-searches N`, default 50; `--max-tokens N` per model, default 900,000). Refuses to run from 9 January 2027 (UTC+8). |
+| `npm run collect` | Runs the collection and saves to Supabase (`--max-searches N`, default 50; `--max-tokens N` per model, default 900,000; `--only` kinds; `--countries` codes). Refuses to run from 9 January 2027 (UTC+8). |
+| `npm run import:vc` | Imports `data/vc-seed.csv` as unchecked VC firms, skipping duplicates |
+| `npm run verify` | Checks unchecked VC firms on their own websites (`--countries`, `--max-searches N`, `--max-tokens N`, `--limit N`) |
+| `npm run export:vc` | Writes `data/vc-firms.csv` (`--countries`), confirmed firms first |
 
 ## Rules for collected data
 
@@ -199,4 +275,6 @@ scripts on your computer.
   keys or collected data.
 - A value the source does not state is stored as null, never guessed.
 - Every funding round links to at least one source URL.
-- We do not crawl websites. FinSMEs, Crunchbase and LinkedIn are never scraped.
+- `npm run collect` does not crawl websites. Only `npm run verify` opens web pages, and only a
+  VC firm's own public site, within the limits above. FinSMEs, Crunchbase and LinkedIn are
+  never scraped.

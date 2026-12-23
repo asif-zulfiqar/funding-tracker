@@ -51,6 +51,8 @@ export interface InvestorCandidate {
   type: InvestorType;
   website: string | null;
   country: string | null;
+  /** Countries the source says it invests in, ISO 3166-1 alpha-2. */
+  investsIn: string[] | null;
   stages: InvestorStage[] | null;
   focus: string[] | null;
   sourceUrl: string;
@@ -120,6 +122,13 @@ function investorStages(value: unknown): InvestorStage[] | null {
     .map((v) => text(v)?.toLowerCase().replace(/[\s-]+/g, "_").replace(/^preseed$/, "pre_seed"))
     .filter((v): v is InvestorStage => v !== undefined && known.has(v));
   return stages.length > 0 ? [...new Set(stages)] : null;
+}
+
+/** A list of ISO 3166-1 alpha-2 codes; anything else is dropped. */
+export function countryCodes(value: unknown): string[] | null {
+  if (!Array.isArray(value)) return null;
+  const codes = value.map((v) => text(v)?.toUpperCase()).filter((v): v is string => !!v && /^[A-Z]{2}$/.test(v));
+  return codes.length > 0 ? [...new Set(codes)] : null;
 }
 
 function investorType(value: unknown): InvestorType | null {
@@ -250,6 +259,7 @@ export function validateInvestor(
       type,
       website: clean(httpUrl(raw.website)),
       country: country && /^[A-Z]{2}$/.test(country) ? country : null,
+      investsIn: countryCodes(raw.invests_in),
       stages: investorStages(raw.stages),
       focus: focus && focus.length > 0 ? focus : null,
       sourceUrl: base.sourceUrl,

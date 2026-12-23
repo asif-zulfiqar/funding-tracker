@@ -127,7 +127,7 @@ describe("fillNulls", () => {
 
 describe("dedupeInvestors and dedupeResources", () => {
   const investor = (over: Partial<InvestorCandidate> = {}): InvestorCandidate => ({
-    name: "Sarmayacar", normalizedName: "sarmayacar", type: "vc", website: null, country: "PK",
+    name: "Sarmayacar", normalizedName: "sarmayacar", type: "vc", website: null, country: "PK", investsIn: null,
     stages: null, focus: null, sourceUrl: "https://a.com", ...over,
   });
 

@@ -9,14 +9,12 @@ import {
   type ResourceType,
 } from "../../../shared/constants.ts";
 
-export type TaskKind =
-  | "startups"
-  | "vc_firms"
-  | "angels"
-  | "directories"
-  | "accelerators"
-  | "grants"
-  | "credits";
+export const TASK_KINDS = ["vc_firms", "angels", "accelerators", "directories", "grants", "startups", "credits"] as const;
+export type TaskKind = (typeof TASK_KINDS)[number];
+
+/** The 3 VC firm searches per country. */
+export const VC_VARIANTS = ["based", "ai_seed", "association"] as const;
+export type VcVariant = (typeof VC_VARIANTS)[number];
 
 export interface Period {
   /** "YYYY-MM" */
@@ -36,6 +34,8 @@ export interface Task {
   category?: Category;
   /** Only for startup tasks. */
   period?: Period;
+  /** Only for VC firm tasks. */
+  variant?: VcVariant;
   label: string;
 }
 
@@ -92,13 +92,19 @@ export function lookbackPeriod(today: Date, monthCount = LOOKBACK_MONTHS): Lookb
 const STARTUP_CATEGORIES: readonly Category[] = ["voice_ai", "ai"];
 const categoryLabel = (c: Category) => CATEGORIES.find((x) => x.value === c)?.label ?? c;
 
-const COUNTRY_KINDS: { kind: TaskKind; label: string }[] = [
-  { kind: "vc_firms", label: "VC firms" },
+// Run order inside each country: VC firms first, startups last.
+const COUNTRY_KINDS: { kind: Exclude<TaskKind, "vc_firms" | "startups" | "credits">; label: string }[] = [
   { kind: "angels", label: "angel investors" },
-  { kind: "directories", label: "investor directories" },
   { kind: "accelerators", label: "accelerators and incubators" },
+  { kind: "directories", label: "investor directories" },
   { kind: "grants", label: "grants and zero-equity funding" },
 ];
+
+const VC_LABELS: Record<VcVariant, string> = {
+  based: "VC firms based there",
+  ai_seed: "VC firms investing in AI, pre-seed or seed there",
+  association: "VC association members and ecosystem portal listings",
+};
 
 function startupTask(code: CountryCode, name: string, category: Category, period: Period): Task {
   return {
@@ -112,16 +118,25 @@ function startupTask(code: CountryCode, name: string, category: Category, period
   };
 }
 
-/** Every task, in run order: country by country, then global ones. */
+/**
+ * Every task, in run order: country by country (PK, AE, QA, SA, US, GB, CA, AU); in each,
+ * VC firms (3 searches), angels, accelerators, directories, grants, then startups. Global last.
+ */
 export function buildTasks(today: Date): Task[] {
   const { months } = lookbackPeriod(today);
   const tasks: Task[] = [];
   for (const { code, name } of COUNTRIES) {
-    for (const period of months) {
-      for (const category of STARTUP_CATEGORIES) tasks.push(startupTask(code, name, category, period));
+    for (const variant of VC_VARIANTS) {
+      tasks.push({
+        key: `vc_firms:${code}:${variant}`, kind: "vc_firms", country: code, countryName: name, variant,
+        label: `${name}: ${VC_LABELS[variant]}`,
+      });
     }
     for (const { kind, label } of COUNTRY_KINDS) {
       tasks.push({ key: `${kind}:${code}`, kind, country: code, countryName: name, label: `${name}: ${label}` });
+    }
+    for (const period of months) {
+      for (const category of STARTUP_CATEGORIES) tasks.push(startupTask(code, name, category, period));
     }
   }
   tasks.push(
@@ -131,13 +146,49 @@ export function buildTasks(today: Date): Task[] {
   return tasks;
 }
 
-/** Tasks for --test: UAE Voice AI and AI startups (latest month), Pakistan VC firms, startup credits. */
+export interface TaskFilter {
+  /** Task kinds to keep; null keeps all. */
+  only: TaskKind[] | null;
+  /** Country codes to keep; null keeps all. With a country list, global tasks are left out. */
+  countries: CountryCode[] | null;
+}
+
+export function filterTasks(tasks: readonly Task[], filter: TaskFilter): Task[] {
+  return tasks.filter(
+    (t) =>
+      (!filter.only || filter.only.includes(t.kind)) &&
+      (!filter.countries || (t.country !== null && filter.countries.includes(t.country))),
+  );
+}
+
+/** Parses "--only vc_firms,angels". Throws with the allowed values on a bad name. */
+export function parseOnly(value: string): TaskKind[] {
+  const kinds = value.split(",").map((v) => v.trim().toLowerCase()).filter(Boolean);
+  const bad = kinds.filter((k) => !(TASK_KINDS as readonly string[]).includes(k));
+  if (kinds.length === 0 || bad.length > 0) {
+    throw new Error(`--only: unknown task kind "${bad.join(", ") || value}". Use: ${TASK_KINDS.join(", ")}`);
+  }
+  return [...new Set(kinds)] as TaskKind[];
+}
+
+/** Parses "--countries PK,AE". Throws with the allowed codes on a bad code. */
+export function parseCountries(value: string): CountryCode[] {
+  const codes = value.split(",").map((v) => v.trim().toUpperCase()).filter(Boolean);
+  const allowed = COUNTRIES.map((c) => c.code) as readonly string[];
+  const bad = codes.filter((c) => !allowed.includes(c));
+  if (codes.length === 0 || bad.length > 0) {
+    throw new Error(`--countries: unknown country code "${bad.join(", ") || value}". Use: ${allowed.join(", ")}`);
+  }
+  return [...new Set(codes)] as CountryCode[];
+}
+
+/** Tasks for --test: UAE Voice AI and AI startups (latest month), Pakistan VC firms (based there), startup credits. */
 export function buildTestTasks(today: Date): Task[] {
   const latest = lookbackPeriod(today).months[0];
   const wanted = new Set([
     `startups:AE:voice_ai:${latest.month}`,
     `startups:AE:ai:${latest.month}`,
-    "vc_firms:PK",
+    "vc_firms:PK:based",
     "credits:global",
   ]);
   return buildTasks(today).filter((t) => wanted.has(t.key));

@@ -27,19 +27,30 @@ or GitHub Actions.
 - `npm run check` checks `.env.local` and that every table can be reached
 - `npm test` unit tests in `scripts/` (Node's built-in test runner, `*.test.ts`)
 - `npm run collect -- --test` 4 sample tasks, prints results, writes nothing. Never run the full `npm run collect` unless the owner asks
-- `npm run collect` full collection to Supabase (`--max-searches N`, default 50; `--max-tokens N` per model, default 900000); resumes from `collect_tasks`
+- `npm run collect` full collection to Supabase (`--max-searches N`, default 50; `--max-tokens N` per model, default 900000); resumes from `collect_tasks`. Filters: `--only vc_firms,angels` (task kinds) and `--countries PK,AE` (codes; leaves out global tasks)
+- `npm run import:vc` imports `data/vc-seed.csv` (name,country,source_url) as unverified, unchecked VC firms; skips names already saved or repeated
+- `npm run verify` checks unchecked VC firms on their own websites (`--countries`, `--max-searches N` for website searches, `--max-tokens N`, `--limit N`); resumes by itself
+- `npm run export:vc` writes `data/vc-firms.csv` (`--countries`), confirmed firms first
 
 ## Collection
 
 - Native DashScope API with fetch (`scripts/lib/collect/ai.ts`, `dashscope.ts`). AI_BASE_URL ends with /api/v1. Multimodal models (e.g. qwen4-max) use /services/aigc/multimodal-generation/generation, others /services/aigc/text-generation/generation. Sources are `output.search_info.search_results[].url`. Docs: https://help.aliyun.com/en/model-studio/web-search
 - Tests use a fake server only. Never call the real API unless the owner asks for that step.
-- We do not crawl any website ourselves and never open article pages.
+- `npm run collect` does not crawl any website and never opens article pages. Only `npm run verify` opens web pages: a VC firm's own site, within the limits under Data quality.
 - Code: `scripts/collect.ts`, `scripts/lib/collect/` (tasks, prompts, JSON parsing, source checks, validation, de-duplication, database writes). Keep the tests next to them up to date.
 - One task at a time, at most 2 retries, at most 1 call per second, skip tasks marked done, stop at the search limit.
+- Run order: countries PK, AE, QA, SA, then US, GB, CA, AU; in each, VC firms (3 searches: based there, AI/pre-seed/seed there, VC association or ecosystem portal), angels, accelerators, directories, grants, startups last; global tasks at the end.
+
+## Verify (VC firm websites)
+
+- Code: `scripts/verify.ts`, `scripts/lib/verify/` (robots, fetcher, pages, website, quotes, answers, verify-firm, store). Tests use a fake local server and a fake model only.
+- A missing website costs one free search; directories, news sites, social sites, Crunchbase and LinkedIn are never accepted as a firm's website, and the site must be among that search's results.
+- Qwen reads the fetched text with search off. Every answer needs a short quote and page URL; code drops any answer whose quote is not in that page's fetched text.
+- confirmed only if all four pass: the site opens, the name matches, a quote shows it invests in startups, a quote or address shows the country. Otherwise needs_review with a clear reason.
 
 ## Zero cost (must spend nothing)
 - Search only with `enable_search: true` and `search_options` { search_strategy: "max", forced_search: true, enable_source: true }. Never `search_strategy` "agent" or "agent_max", never the `web_search` tool, never any `tools` list: all are paid. `assertFreeRequest` checks every request; keep `guards.test.ts` passing.
-- Collection refuses to run from 9 January 2027 (UTC+8); free search ends 10 January 2027 (UTC+8).
+- Collection and verify refuse to run from 9 January 2027 (UTC+8); free search ends 10 January 2027 (UTC+8). Verify uses the same `ModelRunner` (model fallback, `--max-tokens`, 1 call per second) and the free search options.
 - On HTTP 403 `AllocationQuota.FreeTierOnly` move to the next model; when all are used up, stop and leave tasks pending.
 - `--max-tokens` per model holds across runs (`model_usage` table for full runs, `data/collect-test-usage.json` for --test).
 - Do not add anything that could be billed without asking the owner first.
@@ -71,4 +82,5 @@ types, and no TypeScript-only syntax such as `enum`.
 - Keep amounts in their original currency; never convert. Never overwrite a known value; only fill nulls.
 - Save everything as unverified. For angels, public professional details only: never a personal email or phone.
 - Check a site's terms and robots.txt before collecting from it. If the terms forbid automation, or cannot be found, stop and ask the owner.
-- Never scrape FinSMEs, Crunchbase or LinkedIn. Respect robots.txt and crawl delays.
+- Exception: a VC firm's own public website may be opened by `npm run verify`, within these limits only: robots.txt first; at most 4 pages (home, about, portfolio, contact) plus its terms page if the home page links one; if those terms forbid automated access, use nothing from the site and mark it needs_review; one request at a time, at least 2 seconds apart (longer if robots.txt asks), 20 second timeout; never get around a block or CAPTCHA. Save LinkedIn, contact and portfolio URLs only when linked on the firm's own site; never open LinkedIn; never save personal emails or phone numbers.
+- Never scrape FinSMEs, Crunchbase or LinkedIn. Respect robots.txt and crawl delays. These bans stay for `npm run verify` too.

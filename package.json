@@ -14,7 +14,10 @@
     "typecheck": "tsc --noEmit",
     "check": "node scripts/check.ts",
     "test": "node --test \"scripts/**/*.test.ts\"",
-    "collect": "node scripts/collect.ts"
+    "collect": "node scripts/collect.ts",
+    "import:vc": "node scripts/import-vc.ts",
+    "verify": "node scripts/verify.ts",
+    "export:vc": "node scripts/export-vc.ts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

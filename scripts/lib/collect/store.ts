@@ -115,9 +115,16 @@ interface InvestorFields {
   type: InvestorType | null;
   website: string | null;
   country: string | null;
+  invests_in: string[] | null;
   stages: string[] | null;
   focus: string[] | null;
   source_url: string | null;
+}
+
+/** Union of two country lists, or null when both are empty. */
+export function unionCodes(a: readonly string[] | null, b: readonly string[] | null): string[] | null {
+  const all = [...new Set([...(a ?? []), ...(b ?? [])])];
+  return all.length > 0 ? all : null;
 }
 
 async function upsertInvestor(
@@ -128,7 +135,7 @@ async function upsertInvestor(
   const existing = check(
     await db
       .from("investors")
-      .select("id, type, website, country, stages, focus, source_url")
+      .select("id, type, website, country, invests_in, stages, focus, source_url")
       .eq("normalized_name", fields.normalized_name)
       .maybeSingle(),
     "find investor",
@@ -143,7 +150,10 @@ async function upsertInvestor(
     return created.id;
   }
   const { type, website, country, stages, focus, source_url } = fields;
-  const patch = fillNulls(existing, { type, website, country, stages, focus, source_url });
+  const patch: Record<string, unknown> = fillNulls(existing, { type, website, country, stages, focus, source_url });
+  // A firm found in several countries' searches invests in all of them.
+  const investsIn = unionCodes(existing.invests_in, fields.invests_in);
+  if ((investsIn?.length ?? 0) > (existing.invests_in?.length ?? 0)) patch.invests_in = investsIn;
   if (Object.keys(patch).length > 0) {
     check(await db.from("investors").update(patch).eq("id", existing.id), "update investor");
     counts.investorsUpdated++;
@@ -156,7 +166,7 @@ export async function saveInvestor(db: SupabaseClient, c: InvestorCandidate, cou
     db,
     {
       name: c.name, normalized_name: c.normalizedName, type: c.type, website: c.website,
-      country: c.country, stages: c.stages, focus: c.focus, source_url: c.sourceUrl,
+      country: c.country, invests_in: c.investsIn, stages: c.stages, focus: c.focus, source_url: c.sourceUrl,
     },
     counts,
   );
@@ -250,7 +260,7 @@ export async function saveStartupRound(db: SupabaseClient, c: StartupCandidate, 
       db,
       {
         name: inv.name, normalized_name: inv.normalizedName, type: inv.type, website: null,
-        country: null, stages: null, focus: null, source_url: c.sourceUrl,
+        country: null, invests_in: null, stages: null, focus: null, source_url: c.sourceUrl,
       },
       counts,
     );
