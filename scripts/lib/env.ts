@@ -18,6 +18,21 @@ export function missingVars(names: readonly string[]): string[] {
   return names.filter((name) => !process.env[name]?.trim());
 }
 
+const SECRET_VARS = ["AI_API_KEY", "SUPABASE_SECRET_KEY", "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY"];
+
+/** Replaces any key value, and anything that looks like a key, with [redacted]. Use on error text. */
+export function redactSecrets(text: string): string {
+  let out = text;
+  for (const name of SECRET_VARS) {
+    const value = process.env[name]?.trim();
+    if (value && value.length >= 8) out = out.split(value).join("[redacted]");
+  }
+  return out
+    .replace(/\bsb_(?:secret|publishable)_[\w-]+/g, "[redacted]")
+    .replace(/\bsk-[\w-]{8,}/g, "[redacted]")
+    .replace(/\bBearer\s+[\w.-]+/gi, "Bearer [redacted]");
+}
+
 /** Returns the variable's value, or throws an error that names it (never its value). */
 export function requireEnv(name: string): string {
   const value = process.env[name]?.trim();

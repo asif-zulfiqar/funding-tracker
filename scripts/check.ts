@@ -14,8 +14,13 @@ const REQUIRED = [
   "SUPABASE_SECRET_KEY",
 ] as const;
 
-// Not needed until the AI step, so only a warning for now.
-const NEEDED_LATER = ["AI_API_KEY", "AI_BASE_URL", "AI_MODELS"] as const;
+// Needed by npm run collect, not by the dashboard or the database checks below.
+const AI_VARS = ["AI_API_KEY", "AI_BASE_URL", "AI_MODELS"] as const;
+
+// Columns added by later migrations, to confirm those migrations were run.
+const COLUMN_CHECKS = [
+  { table: "investors", columns: "website, stages, focus, source_url, status", migration: "20261223000300" },
+] as const;
 
 let failed = false;
 const ok = (msg: string) => console.log(`  OK    ${msg}`);
@@ -32,7 +37,9 @@ else warn(".env.local not found; using variables from the shell only");
 const missing = missingVars(REQUIRED);
 if (missing.length === 0) ok("all required variables are set");
 for (const name of missing) fail(`missing ${name}`);
-for (const name of missingVars(NEEDED_LATER)) warn(`missing ${name} (not needed until the AI step)`);
+for (const name of missingVars(AI_VARS)) fail(`missing ${name} (needed for npm run collect)`);
+const aiBaseUrl = process.env.AI_BASE_URL?.trim();
+if (aiBaseUrl && !/^https?:\/\//.test(aiBaseUrl)) fail("AI_BASE_URL is not an http(s) URL");
 
 const publishableKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? "";
 if (publishableKey.startsWith("sb_secret_")) {
@@ -54,6 +61,13 @@ for (const table of TABLES) {
     .limit(1);
   if (error) fail(`${table}: ${error.message || `request failed (${error.code})`}`);
   else ok(`${table} (${count ?? 0} rows)`);
+}
+
+console.log("\nColumns from later migrations (secret key)");
+for (const { table, columns, migration } of COLUMN_CHECKS) {
+  const { error } = await admin.from(table).select(columns).limit(1);
+  if (error) fail(`${table} (${columns}): ${error.message || error.code}. Run migration ${migration}.`);
+  else ok(`${table}: ${columns}`);
 }
 
 console.log("\nAnonymous access (publishable key, must be blocked)");

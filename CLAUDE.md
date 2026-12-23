@@ -2,13 +2,15 @@
 
 @AGENTS.md
 
-Collects AI and Voice AI startups that raised pre-seed or seed rounds in the last 6 months
-in Pakistan, UAE, Saudi Arabia, Qatar, USA, UK, Canada and Australia.
+Collects AI and Voice AI startups that raised pre-seed or seed rounds in the last 3 months
+(LOOKBACK_MONTHS in shared/constants.ts) in Pakistan, UAE, Saudi Arabia, Qatar, USA, UK, Canada
+and Australia, plus investors, accelerators, grants and startup credits.
 
-Flow: a script on the owner's computer collects funding news, an AI model filters the
-articles and extracts details, the script saves results to Supabase, and a Next.js
-dashboard on Vercel reads the database live with filters. Collection is run by hand, one
-time. Do not add a daily job, cron or GitHub Actions.
+Flow: `npm run collect` on the owner's computer asks Qwen (Alibaba Cloud Model Studio) to
+search the web with its built-in web search, through the OpenAI-compatible Responses API. The
+script checks each answer in code and saves results to Supabase; a Next.js dashboard on Vercel
+reads the database live with filters. Collection is run by hand. Do not add a daily job, cron
+or GitHub Actions.
 
 ## Folders
 
@@ -24,18 +26,15 @@ time. Do not add a daily job, cron or GitHub Actions.
 - `npm run lint` / `npm run typecheck` checks
 - `npm run check` checks `.env.local` and that every table can be reached
 - `npm test` unit tests in `scripts/` (Node's built-in test runner, `*.test.ts`)
-- `npm run probe:gal` tests the GDELT Article List files for two days; saves only matching articles to `data/gal-probe/`, resumable, writes nothing to the database
-- `npm run probe:gdelt` old DOC 2.0 API test. That API blocked us: do not run it again
+- `npm run collect -- --test` 4 sample tasks, prints results, writes nothing. Never run the full `npm run collect` unless the owner asks
+- `npm run collect` full collection to Supabase (`--max-searches N`, default 50); resumes from `collect_tasks`
 
-## Data source
+## Collection
 
-News comes from the GDELT Article List (GAL): one gzipped JSON-lines file per UTC minute at
-`https://data.gdeltproject.org/gdeltv3/gal/YYYYMMDDHHMM00.gal.json.gz` (404 = no file that minute).
-- Download one file at a time, never in parallel, with a pause between requests.
-- Stop the whole run on HTTP 403 or 429, or after 5 connection failures in a row. Never try to get around a block.
-- Process files in memory; save only matching articles in `data/`.
-- The keyword filter lives in `scripts/lib/gal-filter.ts`; change its tests with it.
-- Do not use the GDELT DOC 2.0 search API (api.gdeltproject.org): it blocked us.
+- Qwen web search via `client.responses.create` with `tools: [{ type: "web_search" }]` (openai npm package). Sources are `output[].action.sources[].url` on `web_search_call` items. Docs: https://www.alibabacloud.com/help/en/model-studio/web-search
+- We do not crawl any website ourselves and never open article pages.
+- Code: `scripts/collect.ts`, `scripts/lib/collect/` (tasks, prompts, JSON parsing, source checks, validation, de-duplication, database writes). Keep the tests next to them up to date.
+- One task at a time, at most 2 retries, skip tasks marked done, stop at the search limit.
 
 Scripts run with Node's built-in TypeScript support (Node 22.18 or later), so imports inside
 `scripts/` and `shared/` use relative paths with the `.ts` extension, `import type` for
@@ -59,6 +58,9 @@ types, and no TypeScript-only syntax such as `enum`.
 ### Data quality
 - Never guess a value. Use null when the source does not say it.
 - Every funding round needs a source URL (a `round_sources` row linking it to a `raw_articles` row).
+- Save an item only if its source URL is among the sources returned by that same search. Count and report rejected items.
+- Startups: pre-seed or seed only, announced on a known date inside the lookback. The same startup and stage within 60 days is one round; add the new source to it.
+- Keep amounts in their original currency; never convert. Never overwrite a known value; only fill nulls.
+- Save everything as unverified. For angels, public professional details only: never a personal email or phone.
 - Check a site's terms and robots.txt before collecting from it. If the terms forbid automation, or cannot be found, stop and ask the owner.
 - Never scrape FinSMEs, Crunchbase or LinkedIn. Respect robots.txt and crawl delays.
-- GDELT must be credited in the README and the dashboard, with a link to https://www.gdeltproject.org/.

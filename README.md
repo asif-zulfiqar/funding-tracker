@@ -1,12 +1,13 @@
 # Funding Tracker
 
-Tracks AI and Voice AI startups that raised pre-seed or seed rounds in the last 6 months in
-Pakistan, UAE, Saudi Arabia, Qatar, USA, UK, Canada and Australia.
+Tracks AI and Voice AI startups that raised pre-seed or seed rounds in the last 3 months in
+Pakistan, UAE, Saudi Arabia, Qatar, USA, UK, Canada and Australia, plus the investors,
+accelerators, grants and startup credits around them.
 
-1. A script on your computer collects funding news from websites.
-2. An AI model filters the articles and extracts the details.
-3. The script saves the results in a Supabase database.
-4. A Next.js dashboard on Vercel reads that database live, with filters.
+1. A script on your computer asks Qwen (Alibaba Cloud Model Studio) to search the web, using
+   Qwen's built-in web search. We do not crawl any website ourselves.
+2. The script checks every answer in code and saves the results in a Supabase database.
+3. A Next.js dashboard on Vercel reads that database live, with filters.
 
 Collection is run by hand. There is no scheduled job.
 
@@ -20,8 +21,8 @@ Collection is run by hand. There is no scheduled job.
 
 ## Setup
 
-You need Node.js 22.18 or later (scripts use Node's built-in TypeScript support) and a
-Supabase project.
+You need Node.js 22.18 or later (scripts use Node's built-in TypeScript support), a Supabase
+project and an Alibaba Cloud Model Studio API key.
 
 1. Install packages:
 
@@ -38,7 +39,12 @@ Supabase project.
    | `NEXT_PUBLIC_SUPABASE_URL` | Dashboard and scripts |
    | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Dashboard (starts with `sb_publishable_`) |
    | `SUPABASE_SECRET_KEY` | Scripts only (starts with `sb_secret_`). Never share it. |
-   | `AI_API_KEY`, `AI_BASE_URL`, `AI_MODELS` | Scripts only. Not needed yet. |
+   | `AI_API_KEY` | Scripts only. Model Studio API key for the region of `AI_BASE_URL`. |
+   | `AI_BASE_URL` | Scripts only. Model Studio OpenAI-compatible URL, e.g. `https://<WorkspaceId>.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1` |
+   | `AI_MODELS` | Scripts only. Comma-separated model names that support web search with the Responses API, e.g. `qwen4-max`. The first is used; retries use the next. |
+
+   Keys only work in the region they were made in. Check the model list in the
+   [web search docs](https://www.alibabacloud.com/help/en/model-studio/web-search).
 
 3. Run the migrations (see below).
 
@@ -48,9 +54,8 @@ Supabase project.
    npm run check
    ```
 
-   It lists any missing variables by name, confirms every table can be reached with the
-   secret key, and confirms anonymous visitors are blocked. The AI variables only produce
-   warnings for now.
+   It lists any missing variables by name, confirms every table and the newer columns can be
+   reached with the secret key, and confirms anonymous visitors are blocked.
 
 5. Start the dashboard:
 
@@ -62,16 +67,63 @@ Supabase project.
 
 ## Run the migrations
 
-The SQL files in `supabase/migrations` must be run in name order, once each, in a new project.
+The SQL files in `supabase/migrations` must be run in name order, once each.
 
 1. In Supabase, open **SQL Editor** and click **New query**.
 2. Paste the whole of `supabase/migrations/20261223000100_initial_schema.sql` and click **Run**.
 3. Open a new query, paste `supabase/migrations/20261223000200_row_level_security.sql` and
    click **Run**.
-4. Run `npm run check`. Every table should show `OK`.
+4. Open a new query, paste `supabase/migrations/20261223000300_investor_details_resources_tasks.sql`
+   and click **Run**.
+5. Run `npm run check`. Every line should show `OK`.
 
 The first file creates the tables. The second turns on row level security: logged-in users can
-read and edit every table, and anonymous visitors get nothing.
+read and edit every table, and anonymous visitors get nothing. The third adds investor details
+(website, stages, focus, source, review status) and the `resources` and `collect_tasks` tables,
+with the same access rules.
+
+## Collect data
+
+Always try the test first. It runs 4 tasks, prints what it found and writes nothing:
+
+```bash
+npm run collect -- --test
+```
+
+Then run the collection:
+
+```bash
+npm run collect                       # stops after 50 web searches
+npm run collect -- --max-searches 120 # a higher limit
+```
+
+- Tasks, in order, for Pakistan, UAE, Saudi Arabia, Qatar, USA, UK, Canada and Australia: for
+  each of the last 3 calendar months (counting the current one), Voice AI startups and other
+  AI-native startups with a pre-seed or seed round; then VC firms, angel investors, investor
+  directories, accelerators and incubators, and grants and zero-equity funding. Then two global
+  tasks: zero-equity funding, and startup credits (AWS, OpenAI, Deepgram, Clay, Google Cloud,
+  Microsoft and similar). 90 tasks in all.
+- One task at a time. A failed task is retried at most twice.
+- Progress is kept in the `collect_tasks` table. Running again skips finished tasks and
+  retries failed ones, so a stopped run resumes.
+- The search limit is checked before each call. One call can run several searches, so a run
+  can go a few searches over the limit.
+- At the end it prints searches, tokens, rejected items and an estimated cost. Set your model's
+  token prices in `scripts/lib/collect/pricing.ts`; the search price there is $10 per 1,000
+  (Model Studio's International scope price, Dec 2026). Your Alibaba Cloud bill is the real figure.
+
+### What gets saved
+
+- An item is saved only if its `source_url` is one of the sources that the same web search
+  returned. Others are rejected and counted.
+- Startups: the round must be pre-seed or seed, announced on a known date inside the lookback,
+  and the source must state the startup's country (it must match the task's country).
+- The amount is kept in its original currency, never converted. An amount without a currency
+  is dropped.
+- The same startup and stage within 60 days is one round; a new source is added to it.
+- Existing rows are never overwritten; only their empty fields are filled.
+- Angels: public professional details only. Emails and phone numbers are removed.
+- Everything is saved as `unverified`, for review in the dashboard.
 
 ## Turn off public sign-ups
 
@@ -106,46 +158,15 @@ scripts on your computer.
 | `npm run build` | Builds the dashboard |
 | `npm run lint` | Runs ESLint |
 | `npm run typecheck` | Runs the TypeScript compiler |
-| `npm run check` | Checks `.env.local` and the database connection |
 | `npm test` | Runs the unit tests in `scripts/` with Node's built-in test runner |
-| `npm run probe:gal` | Tests the GDELT Article List files for 1 July and 7 December 2026 (see below). Writes nothing to the database. |
-| `npm run probe:gdelt` | Old test of the GDELT DOC 2.0 search API. That API blocked us; do not run it again. |
-
-## Data sources
-
-News comes from the [GDELT Project](https://www.gdeltproject.org/). GDELT data is free for any
-use, including commercial use, as long as it is credited with a link to
-https://www.gdeltproject.org/. The dashboard must show the same credit.
-
-### GDELT Article List (current)
-
-GDELT publishes one gzipped JSON-lines file per UTC minute at
-`https://data.gdeltproject.org/gdeltv3/gal/YYYYMMDDHHMM00.gal.json.gz`, listing the articles it
-saw (date, url, domain, title, desc, lang and more). Many minutes have no file, so a 404 is
-normal. Docs: https://blog.gdeltproject.org/announcing-the-gdelt-article-list-rss-feed/.
-data.gdeltproject.org has no robots.txt.
-
-`npm run probe:gal`:
-
-- downloads every minute of the two test days, one file at a time with a short pause;
-- keeps an article only if it is English and its title + desc mention seed/pre-seed, a funding
-  word and an AI word (`scripts/lib/gal-filter.ts`, tested in `gal-filter.test.ts`);
-- saves only the matching articles to `data/gal-probe/<day>/matches.jsonl`, never whole files;
-- stops at once on HTTP 403 or 429, or after 5 connection failures in a row;
-- saves progress after every file, so running it again resumes where it stopped. Delete
-  `data/gal-probe/` to start over.
-
-### GDELT DOC 2.0 API (dropped)
-
-The search API answered with HTTP 429 and then refused connections, even at one request a
-minute. It is not used.
-
-FinSMEs, Crunchbase and LinkedIn are never scraped.
+| `npm run check` | Checks `.env.local` and the database |
+| `npm run collect -- --test` | Runs 4 sample tasks and prints the results. Writes nothing. |
+| `npm run collect` | Runs the collection and saves to Supabase (`--max-searches N`, default 50) |
 
 ## Rules for collected data
 
 - `.env*` files (except `.env.example`) and the `data/` folder are git-ignored. Never commit
   keys or collected data.
 - A value the source does not state is stored as null, never guessed.
-- Every funding round links to at least one source article.
-- FinSMEs, Crunchbase and LinkedIn are never scraped; robots.txt and crawl delays are respected.
+- Every funding round links to at least one source URL.
+- We do not crawl websites. FinSMEs, Crunchbase and LinkedIn are never scraped.

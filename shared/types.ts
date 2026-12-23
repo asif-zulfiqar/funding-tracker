@@ -5,9 +5,13 @@ import type {
   ArticleStatus,
   Category,
   CountryCode,
+  InvestorStage,
   InvestorType,
+  ResourceType,
+  ReviewStatus,
   RoundStatus,
   Stage,
+  TaskStatus,
 } from "./constants.ts";
 
 /** ISO 8601 timestamp string, e.g. "2026-12-23T10:00:00+00:00". */
@@ -58,6 +62,12 @@ export interface Investor {
   type: InvestorType | null;
   /** ISO 3166-1 alpha-2 code; any country, not only the ones in scope. */
   country: string | null;
+  website: string | null;
+  stages: InvestorStage[] | null;
+  /** Sectors or themes as the source states them, e.g. ["AI", "fintech"]. */
+  focus: string[] | null;
+  source_url: string | null;
+  status: ReviewStatus;
   created_at: Timestamp;
 }
 
@@ -77,5 +87,37 @@ export interface CrawlProgress {
   source: string;
   last_page: number;
   updated_at: Timestamp;
+  created_at: Timestamp;
+}
+
+export interface Resource {
+  id: string;
+  type: ResourceType;
+  name: string;
+  normalized_name: string;
+  provider: string | null;
+  /** null means global. */
+  country: CountryCode | null;
+  url: string | null;
+  /** Amount as the source states it, never converted. */
+  amount_text: string | null;
+  /** null: the source does not say. */
+  takes_equity: boolean | null;
+  description: string | null;
+  eligibility: string | null;
+  /** Deadline as the source states it, e.g. "2027-01-31" or "rolling". */
+  deadline: string | null;
+  source_url: string;
+  status: ReviewStatus;
+  created_at: Timestamp;
+}
+
+export interface CollectTask {
+  task_key: string;
+  status: TaskStatus;
+  searches_used: number;
+  tokens_used: number;
+  error: string | null;
+  finished_at: Timestamp | null;
   created_at: Timestamp;
 }
