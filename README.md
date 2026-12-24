@@ -10,7 +10,8 @@ accelerators, grants and startup credits around them.
 2. The script checks every answer in code and saves the results in a Supabase database.
 3. A Next.js dashboard on Vercel reads that database live, with filters.
 
-Collection is run by hand. There is no scheduled job.
+Collection, verify and the imports are run by hand. One weekly GitHub Actions job runs
+`npm run auto` (see [Weekly run](#weekly-run-github-actions)).
 
 | Folder | What it holds |
 | --- | --- |
@@ -80,7 +81,8 @@ The SQL files in `supabase/migrations` must be run in name order, once each.
 5. Open a new query, paste `supabase/migrations/20261224000100_model_usage.sql` and click **Run**.
 6. Open a new query, paste `supabase/migrations/20261224000200_investor_checks.sql` and click **Run**.
 7. Open a new query, paste `supabase/migrations/20261224000300_investor_voice_ai.sql` and click **Run**.
-8. Run `npm run check`. Every line should show `OK`.
+8. Open a new query, paste `supabase/migrations/20261225000100_investor_fit.sql` and click **Run**.
+9. Run `npm run check`. Every line should show `OK`.
 
 The first file creates the tables. The second turns on row level security: logged-in users can
 read and edit every table, and anonymous visitors get nothing. The third adds investor details
@@ -88,7 +90,9 @@ read and edit every table, and anonymous visitors get nothing. The third adds in
 The fourth adds `model_usage`, which keeps each AI model's token use across runs. The fifth adds
 the website-check columns to `investors` (`invests_in`, LinkedIn, contact and portfolio URLs,
 last investment, `check_status`, reason, evidence, date). The sixth adds the Voice AI columns
-(`voice_ai`, `voice_startups`, `voice_evidence`, `voice_checked_at`). All use the same access rules.
+(`voice_ai`, `voice_startups`, `voice_evidence`, `voice_checked_at`). The seventh adds the
+early-stage and fit columns (`early_deal_count`, `geo_scope`, `b2b`, `ai_focus`, `apply_url`,
+`fit_status` and others). All use the same access rules.
 
 ## Collect data
 
@@ -324,6 +328,99 @@ website, number of voice startups, voice startups, proof type (`deal`, `firm web
 `both`), proof links, check status. Ordered PK, AE, QA, SA, US, GB, CA, AU, then other
 countries; within each, most voice startups first.
 
+## Early-stage investors: import, qualify, export
+
+Goal: investors who back AI startups at **pre-seed or seed**, invest in **B2B**, and are **not
+limited to one state, country or region**.
+
+### 1. Import the early-stage investors file
+
+Save it as `data/early-stage-investors.csv`. Columns are found by their header names
+(`Investor`, `Type`, `Country`, `Early-stage voice AI startups backed`, `Latest deal`,
+`Startups`, `Website`, `Sector (own website)`, `Geography (own website)`, `Apply link`).
+
+```bash
+npm run import:early -- --dry-run   # reads the file, prints counts, touches nothing
+npm run import:early                # saves to Supabase
+```
+
+- Matched to a saved investor by website host first, then by name. Fund -> `vc`, Person ->
+  `angel`, everything else -> `other`. Only empty fields are filled; running it twice changes
+  nothing.
+- "Fit for us" is never imported: `qualify` decides that. "Stage (own website)", "Page
+  checked" and "Note" have no column and are not imported either.
+
+### 2. Qualify on the investor's own website
+
+```bash
+npm run qualify -- --limit 10                 # a small first run
+npm run qualify -- --countries US,GB --max-tokens 500000
+```
+
+- Takes investors with early deals that are not checked yet, most deals first. People (angels)
+  and investors without a website are skipped and counted.
+- The same website rules as `verify`: robots.txt first, the terms page if linked (a ban on
+  automated access means nothing is used), then at most 3 pages: home, one thesis / about / FAQ
+  page and one apply / pitch page. At most 12,000 characters of text per investor.
+- Qwen reads the text with search **off** and answers stages, AI focus, B2B, geography and the
+  apply link, each with an exact quote. Code checks every quote against the page and drops what
+  fails. Text on the page is treated as data, never as instructions.
+- **Code decides, not the AI:**
+  - **not_fit**: a quote says consumer only, only Series A or later, or limited to one region.
+  - **fit**: none of those, pre-seed/seed shown by a quote or an early deal, AI yes, B2B yes,
+    and geography global or several regions.
+  - **review**: everything else, with the missing points in the reason. "Not stated" never
+    counts as yes. A site that cannot be read is review too.
+- Saves after each investor; stop any time and run again to continue. The same zero-cost
+  guards as `collect` apply (model fallback, `--max-tokens`, refuses to run from 9 January 2027).
+
+### 3. Export
+
+```bash
+npm run export:fit
+```
+
+Writes `data/fit-investors.csv`: fit first, then review (never not_fit), most early deals first.
+Columns: name, type, country, website, apply link, stages, AI, B2B, geography, geography note,
+early deals, startups, last deal, status, reason, proof links.
+
+### Wrong websites
+
+```bash
+npm run fix:websites -- --dry-run   # lists them, changes nothing
+npm run fix:websites                # sets them to null and resets voice_checked_at
+```
+
+Clears saved websites that are not a firm's own site: directories, news and social sites, and
+podcasts.apple.com, open.spotify.com, snapchat.com, carta.com, view.ceros.com, arkpes.com,
+netagesolutions.com and fiscloudservices.com.
+
+## Weekly run (GitHub Actions)
+
+`npm run auto` runs `qualify`, `scan:voice`, `export:vc`, `export:voice` and `export:fit`, in
+that order, and stops with a clear message if one fails. You can run it on your computer too.
+
+`.github/workflows/weekly.yml` runs it every Monday at 03:00 UTC, and by hand from the
+**Actions** tab (**Weekly run > Run workflow**). One run at a time, 5 hour limit, read-only
+access to the repository.
+
+Add these in **Settings > Secrets and variables > Actions > New repository secret**:
+
+| Secret | What it is |
+| --- | --- |
+| `NEXT_PUBLIC_SUPABASE_URL` | Your Supabase project URL |
+| `SUPABASE_SECRET_KEY` | The Supabase secret key |
+| `AI_API_KEY` | The Alibaba Cloud Model Studio key |
+| `AI_BASE_URL` | The DashScope URL ending in `/api/v1` |
+| `AI_MODELS` | The model list, as in `.env.local` |
+| `VOICE_STARTUPS_CSV` | The whole text of `data/voice-startups.csv` (`data/` is not in the repo) |
+
+The repository is public, so its Actions logs are public: with `CI=true` every step prints
+counts only, never investor names or data. The CSV files are thrown away with the runner and
+are never uploaded as artifacts. Run `npm run export:fit` (or the other exports) on your
+computer to get the files. From 9 January 2027 `qualify` refuses to run, so the weekly run stops
+at its first step.
+
 ## Turn off public sign-ups
 
 Only people you add by hand should be able to log in.
@@ -368,6 +465,11 @@ scripts on your computer.
 | `npm run import:voice` | Imports Voice AI deals from `data/voice-deals.csv` (`--dry-run` touches nothing) |
 | `npm run scan:voice` | Looks for Voice AI on VC firms' own websites, in code only (`--countries`, `--limit N`, `--concurrency N`) |
 | `npm run export:voice` | Writes `data/voice-vc-firms.csv`: VC firms with `voice_ai` = `yes` |
+| `npm run import:early` | Imports `data/early-stage-investors.csv` (`--dry-run` touches nothing) |
+| `npm run qualify` | Decides fit / review / not_fit on investors' own websites (`--limit N`, `--max-tokens N`, `--countries`) |
+| `npm run export:fit` | Writes `data/fit-investors.csv`: fit first, then review |
+| `npm run fix:websites` | Clears saved websites that are not a firm's own site (`--dry-run`) |
+| `npm run auto` | Runs qualify, scan:voice and the exports in order; used by the weekly GitHub Actions run |
 
 ## Rules for collected data
 

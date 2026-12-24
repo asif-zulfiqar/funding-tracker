@@ -30,6 +30,11 @@ const COLUMN_CHECKS = [
     migration: "20261224000200",
   },
   { table: "investors", columns: "voice_ai, voice_startups, voice_evidence, voice_checked_at", migration: "20261224000300" },
+  {
+    table: "investors",
+    columns: "early_startups, early_deal_count, last_early_deal, sector_note, geo_scope, geo_note, b2b, ai_focus, apply_url, fit_status, fit_reason, fit_evidence, fit_checked_at",
+    migration: "20261225000100",
+  },
 ] as const;
 
 let failed = false;

@@ -10,10 +10,14 @@
 // portfolio page. One request at a time per site, at least 2 s apart (longer if robots.txt
 // asks), 20 s timeout; a block or CAPTCHA is never worked around. Only different sites run in
 // parallel. Never changes check_status. Saves after each firm; a stopped run resumes.
+// The startup list comes from data/voice-startups.csv, or from the VOICE_STARTUPS_CSV variable
+// (the same CSV text; used by the weekly GitHub Actions run, where data/ does not exist).
+// With CI=true only counts are printed, never names or data.
 
 import { existsSync, readFileSync } from "node:fs";
 import type { CountryCode } from "../shared/constants.ts";
 import { parseCountries } from "./lib/collect/tasks.ts";
+import { isCi } from "./lib/ci.ts";
 import { parseCsv } from "./lib/csv.ts";
 import { loadLocalEnv, missingVars, redactSecrets } from "./lib/env.ts";
 import { createScriptClient } from "./lib/supabase.ts";
@@ -26,6 +30,7 @@ import { loadFirmsToScan, saveScan } from "./lib/voice/store.ts";
 const DEFAULT_CONCURRENCY = 8;
 const MAX_CONCURRENCY = 10;
 const MIN_DELAY_MS = 2_000;
+const PROGRESS_EVERY = 50;
 
 interface Args {
   countries: CountryCode[] | null;
@@ -53,10 +58,21 @@ function parseArgs(argv: string[]): Args {
 
 async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
-  if (!existsSync(VOICE_STARTUPS_FILE)) throw new Error(`${VOICE_STARTUPS_FILE} not found. Create it with the header line: name,domain,match`);
-  const list = planStartups(parseCsv(readFileSync(VOICE_STARTUPS_FILE, "utf8")));
-
+  const ci = isCi();
   loadLocalEnv();
+  let startupsCsv: string;
+  let startupsFrom: string;
+  if (existsSync(VOICE_STARTUPS_FILE)) {
+    startupsCsv = readFileSync(VOICE_STARTUPS_FILE, "utf8");
+    startupsFrom = VOICE_STARTUPS_FILE;
+  } else if (process.env.VOICE_STARTUPS_CSV?.trim()) {
+    startupsCsv = process.env.VOICE_STARTUPS_CSV;
+    startupsFrom = "VOICE_STARTUPS_CSV";
+  } else {
+    throw new Error(`${VOICE_STARTUPS_FILE} not found and VOICE_STARTUPS_CSV is not set. Create the file (header: name,domain,match) or set the variable.`);
+  }
+  const list = planStartups(parseCsv(startupsCsv));
+
   const missing = missingVars(["NEXT_PUBLIC_SUPABASE_URL", "SUPABASE_SECRET_KEY"]);
   if (missing.length > 0) throw new Error(`missing in .env.local: ${missing.join(", ")}`);
   const db = createScriptClient();
@@ -68,7 +84,7 @@ async function main(): Promise<void> {
   console.log("Scan VC firm websites for Voice AI (code only, no AI)");
   console.log(`Countries:  ${args.countries?.join(", ") ?? "all"} (based in or investing in)`);
   console.log(`Firms:      ${firms.length} to scan now, ${all.length} not scanned in all (${sites.length} site(s))`);
-  console.log(`Startups:   ${list.startups.length} from ${VOICE_STARTUPS_FILE} (${list.skipped.length} row(s) skipped)`);
+  console.log(`Startups:   ${list.startups.length} from ${startupsFrom} (${list.skipped.length} row(s) skipped)`);
   console.log(`Parallel:   ${args.concurrency} site(s) at a time; one request at a time per site, 2 s apart\n`);
 
   // Requests to one host stay 2 s apart even if two fetchers reach it.
@@ -100,7 +116,10 @@ async function main(): Promise<void> {
         line = `error, left for the next run: ${redactSecrets(error instanceof Error ? error.message : String(error))}`;
       }
       done++;
-      console.log(`[${done}/${firms.length}] ${firm.name} (${firm.country ?? "?"}) ${firm.website}: ${line}`);
+      if (!ci) console.log(`[${done}/${firms.length}] ${firm.name} (${firm.country ?? "?"}) ${firm.website}: ${line}`);
+      else if (done % PROGRESS_EVERY === 0 || done === firms.length) {
+        console.log(`  ${done}/${firms.length} scanned: yes ${counts.yes}, not found ${counts.not_found}, not read ${counts.unread}, errors ${counts.failed}`);
+      }
     }
     requests += fetcher.requestCount;
   });
@@ -111,7 +130,7 @@ async function main(): Promise<void> {
   console.log(`Site not read:       ${counts.unread} (voice_ai unchanged; reason saved)`);
   console.log(`Errors:              ${counts.failed}${counts.failed ? " (not saved; scanned again next run)" : ""}`);
   console.log(`Web requests:        ${requests} (robots.txt, terms and firm pages)`);
-  console.log("\nNext: npm run export:voice");
+  if (!ci) console.log("\nNext: npm run export:voice");
 }
 
 main().catch((err: unknown) => {

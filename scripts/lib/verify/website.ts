@@ -17,6 +17,9 @@ const REJECTED_HOSTS = [
   "linkedin.com", "facebook.com", "twitter.com", "x.com", "instagram.com", "youtube.com", "tiktok.com",
   "medium.com", "substack.com", "github.com", "wikipedia.org", "wikiwand.com", "google.com", "bing.com",
   "linktr.ee", "about.me", "notion.site", "wixsite.com", "wordpress.com", "blogspot.com",
+  "podcasts.apple.com", "open.spotify.com", "snapchat.com", "carta.com", "view.ceros.com",
+  // unrelated companies that were saved as a firm's website by mistake
+  "arkpes.com", "netagesolutions.com", "fiscloudservices.com",
   // news and media
   "finsmes.com", "techcrunch.com", "reuters.com", "forbes.com", "businessinsider.com", "cnbc.com",
   "ft.com", "wsj.com", "theverge.com", "venturebeat.com", "sifted.eu", "techinasia.com", "wamda.com",

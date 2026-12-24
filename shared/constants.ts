@@ -57,6 +57,22 @@ export type CheckStatus = (typeof CHECK_STATUSES)[number];
 export const VOICE_AI_VALUES = ["yes", "not_found", "not_checked"] as const;
 export type VoiceAi = (typeof VOICE_AI_VALUES)[number];
 
+/** npm run qualify: where an investor invests, from its own website (investors.geo_scope). */
+export const GEO_SCOPES = ["global", "multi_region", "limited", "not_stated"] as const;
+export type GeoScope = (typeof GEO_SCOPES)[number];
+
+/** Whether it invests in B2B companies (investors.b2b). */
+export const B2B_VALUES = ["yes", "consumer_only", "not_stated"] as const;
+export type B2b = (typeof B2B_VALUES)[number];
+
+/** Whether its own website shows a focus on AI (investors.ai_focus). */
+export const AI_FOCUS_VALUES = ["yes", "not_stated"] as const;
+export type AiFocus = (typeof AI_FOCUS_VALUES)[number];
+
+/** Decided in code by npm run qualify (investors.fit_status). */
+export const FIT_STATUSES = ["fit", "not_fit", "review", "unchecked"] as const;
+export type FitStatus = (typeof FIT_STATUSES)[number];
+
 export const TASK_STATUSES = ["pending", "running", "done", "failed"] as const;
 export type TaskStatus = (typeof TASK_STATUSES)[number];
 

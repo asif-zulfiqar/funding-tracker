@@ -9,8 +9,9 @@ and Australia, plus investors, accelerators, grants and startup credits.
 Flow: `npm run collect` on the owner's computer asks Qwen (Alibaba Cloud Model Studio) to
 search the web with its built-in search (`enable_search`), through the native DashScope HTTP API. The
 script checks each answer in code and saves results to Supabase; a Next.js dashboard on Vercel
-reads the database live with filters. Collection is run by hand. Do not add a daily job, cron
-or GitHub Actions.
+reads the database live with filters. Collection (`npm run collect`), verify and the imports are
+run by hand. The only scheduled job is `.github/workflows/weekly.yml` (weekly and manual), which
+runs `npm run auto`. Do not add other jobs, crons or workflows.
 
 ## Folders
 
@@ -35,12 +36,17 @@ or GitHub Actions.
 - `npm run import:voice` imports Voice AI deals from `data/voice-deals.csv` (sets voice_ai 'yes', voice_startups, deal evidence); `--dry-run` prints counts and touches nothing. Safe to run twice
 - `npm run scan:voice` looks for Voice AI on VC firms' own websites, in code only (`--countries`, `--limit N`, `--concurrency N` default 8, max 10); resumes by itself
 - `npm run export:voice` writes `data/voice-vc-firms.csv`: VC firms with voice_ai 'yes'
+- `npm run import:early` imports `data/early-stage-investors.csv` (by header name; never "Fit for us"); `--dry-run` prints counts and touches nothing. Safe to run twice
+- `npm run qualify` decides fit_status for investors with early deals on their own websites (`--limit N`, `--max-tokens N`, `--countries`); resumes by itself
+- `npm run export:fit` writes `data/fit-investors.csv`: fit first, then review, never not_fit
+- `npm run fix:websites` sets saved websites that `websiteRejection` refuses to null and resets their voice_checked_at (`--dry-run`)
+- `npm run auto` runs qualify, scan:voice, export:vc, export:voice, export:fit in order; stops at the first failure. With CI=true every step prints counts only
 
 ## Collection
 
 - Native DashScope API with fetch (`scripts/lib/collect/ai.ts`, `dashscope.ts`). AI_BASE_URL ends with /api/v1. Multimodal models (e.g. qwen4-max) use /services/aigc/multimodal-generation/generation, others /services/aigc/text-generation/generation. Sources are `output.search_info.search_results[].url`. Docs: https://help.aliyun.com/en/model-studio/web-search
 - Tests use a fake server only. Never call the real API unless the owner asks for that step.
-- `npm run collect` does not crawl any website and never opens article pages. Only `npm run verify` and `npm run scan:voice` open web pages: a VC firm's own site, within the limits under Data quality.
+- `npm run collect` does not crawl any website and never opens article pages. Only `npm run verify`, `npm run scan:voice` and `npm run qualify` open web pages: an investor's own site, within the limits under Data quality.
 - Code: `scripts/collect.ts`, `scripts/lib/collect/` (tasks, prompts, JSON parsing, source checks, validation, de-duplication, database writes). Keep the tests next to them up to date.
 - One task at a time, at most 2 retries, at most 1 call per second, skip tasks marked done, stop at the search limit.
 - Run order: countries PK, AE, QA, SA, then US, GB, CA, AU; in each, VC firms (3 searches: based there, AI/pre-seed/seed there, VC association or ecosystem portal), angels, accelerators, directories, grants, startups last; global tasks at the end.
@@ -48,7 +54,7 @@ or GitHub Actions.
 ## Verify (VC firm websites)
 
 - Code: `scripts/verify.ts`, `scripts/lib/verify/` (robots, site-rules, fetcher, pages, website, quotes, answers, verify-firm, store). Tests use a fake local server and a fake model only.
-- A missing website costs one free search; directories, news sites, social sites, Crunchbase and LinkedIn are never accepted as a firm's website, and the site must be among that search's results.
+- A missing website costs one free search; directories, news sites, social sites, Crunchbase and LinkedIn are never accepted as a firm's website (nor podcasts.apple.com, open.spotify.com, snapchat.com, carta.com, view.ceros.com, arkpes.com, netagesolutions.com, fiscloudservices.com: `websiteRejection` in `website.ts`), and the site must be among that search's results.
 - Qwen reads the fetched text with search off. Every answer needs a short quote and page URL; code drops any answer whose quote is not in that page's fetched text.
 - confirmed only if all four pass: the site opens, the name matches, a quote shows it invests in startups, a quote or address shows the country. Otherwise needs_review with a clear reason.
 
@@ -67,9 +73,22 @@ or GitHub Actions.
 - Matches, in code only: startups from `data/voice-startups.csv` (match=name: whole name, case-sensitive, or a link to its domain; match=link: only a link, skipped without a domain) and whole-word phrases (voice ai, voice agent(s), ai voice, conversational voice, speech ai, speech recognition, text-to-speech, voice technology). Link domains match by exact host or subdomain.
 - A match gives 'yes'; no match gives 'not_found' but never downgrades 'yes'; an unreadable site keeps voice_ai and records the reason in a {kind:'scan'} note. Never change check_status. Save after each firm.
 
+## Qualify (`import:early`, `qualify`, `export:fit`)
+
+- Goal: investors who back AI startups at pre-seed or seed, invest in B2B, and are not limited to one state, country or region.
+- Code: `scripts/import-early.ts`, `scripts/qualify.ts`, `scripts/export-fit.ts`, `scripts/lib/qualify/` (early, pages, answers, decide, qualify-firm, store, export). Columns from migration `20261225000100`. Tests use made-up data, a fake local server and a fake model only.
+- import:early: match by website host, then normalized name. Type: Fund -> vc, Person -> angel, others -> other. Fill nulls only. Never import "Fit for us". "Stage (own website)", "Page checked" and "Note" have no column and are not imported.
+- qualify: investors with early_deal_count > 0 and fit_status 'unchecked', most deals first; people (angels) and investors without a website are skipped and counted. Same website rules as verify (`site-rules.ts`), at most 3 pages (home, thesis/about/FAQ, apply/pitch), at most 12,000 characters per investor. Qwen with search OFF answers stages, ai_focus, b2b, geo_scope, geo_note, apply_url, each with a quote and page_url; code drops any quote not in the text shown, or that does not support the value (consumer_only, limited and "only later stages" need an "only"-type word); apply_url must be a link on the pages read.
+- Code decides (`decide.ts`), never the AI. not_fit: a verified quote says consumer only, only Series A or later, or limited to one region. fit: none of those, pre-seed/seed shown by a quote or an early deal, ai_focus yes, b2b yes, geo_scope global or multi_region. Everything else: review with the missing points. "Not stated" is never yes. An unreadable site is review. Details fill nulls only; check_status is never changed.
+
+## Weekly run (`npm run auto`, `.github/workflows/weekly.yml`)
+
+- Weekly schedule plus manual run, Node 22, `npm ci`, `npm run auto`, 5 hour timeout, one run at a time, `permissions: contents: read`. Secrets only from GitHub Actions secrets (names in the README). `data/voice-startups.csv` is not in the repo, so scan:voice also reads the `VOICE_STARTUPS_CSV` variable.
+- The repo is public: with CI=true scripts print counts only, never firm names or data. Never upload CSVs or other data as artifacts. Keep it that way in every script `auto` runs (`isCi` in `scripts/lib/ci.ts`).
+
 ## Zero cost (must spend nothing)
 - Search only with `enable_search: true` and `search_options` { search_strategy: "max", forced_search: true, enable_source: true }. Never `search_strategy` "agent" or "agent_max", never the `web_search` tool, never any `tools` list: all are paid. `assertFreeRequest` checks every request; keep `guards.test.ts` passing.
-- Collection and verify refuse to run from 9 January 2027 (UTC+8); free search ends 10 January 2027 (UTC+8). Verify uses the same `ModelRunner` (model fallback, `--max-tokens`, 1 call per second) and the free search options.
+- Collection, verify and qualify refuse to run from 9 January 2027 (UTC+8); free search ends 10 January 2027 (UTC+8). Verify and qualify use the same `ModelRunner` (model fallback, `--max-tokens`, 1 call per second) and the free search options.
 - On HTTP 403 `AllocationQuota.FreeTierOnly` move to the next model; when all are used up, stop and leave tasks pending.
 - `--max-tokens` per model holds across runs (`model_usage` table for full runs, `data/collect-test-usage.json` for --test).
 - Do not add anything that could be billed without asking the owner first.
@@ -103,4 +122,5 @@ types, and no TypeScript-only syntax such as `enum`.
 - Check a site's terms and robots.txt before collecting from it. If the terms forbid automation, or cannot be found, stop and ask the owner.
 - Exception: a VC firm's own public website may be opened by `npm run verify`, within these limits only: robots.txt first; at most 4 pages (home, about, portfolio, contact) plus its terms page if the home page links one; if those terms forbid automated access, use nothing from the site and mark it needs_review; one request at a time, at least 2 seconds apart (longer if robots.txt asks), 20 second timeout; never get around a block or CAPTCHA. Save LinkedIn, contact and portfolio URLs only when linked on the firm's own site; never open LinkedIn; never save personal emails or phone numbers.
 - `npm run scan:voice` follows the same website limits as verify, with fewer pages: robots.txt first; the home page and the portfolio page only, plus the terms page if the home page links one; if those terms forbid automated access, use nothing from the site; one request at a time per site, at least 2 seconds apart (longer if robots.txt asks), 20 second timeout; never get around a block or CAPTCHA. Only different sites may be read in parallel (at most 10).
-- Never scrape FinSMEs, Crunchbase or LinkedIn. Respect robots.txt and crawl delays. These bans stay for `npm run verify` and `npm run scan:voice` too.
+- `npm run qualify` follows the same website limits as verify: robots.txt first; at most 3 pages (home, one thesis/about/FAQ page, one apply/pitch page, only when the home page links them) plus the terms page if linked; if those terms forbid automated access, use nothing from the site and mark it review; one request at a time, at least 2 seconds apart (longer if robots.txt asks), 20 second timeout; never get around a block or CAPTCHA.
+- Never scrape FinSMEs, Crunchbase or LinkedIn. Respect robots.txt and crawl delays. These bans stay for `npm run verify`, `npm run scan:voice` and `npm run qualify` too.

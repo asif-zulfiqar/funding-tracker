@@ -2,10 +2,14 @@
 // Keep in step with supabase/migrations. A null means "the source did not say".
 
 import type {
+  AiFocus,
   ArticleStatus,
+  B2b,
   Category,
   CheckStatus,
   CountryCode,
+  FitStatus,
+  GeoScope,
   InvestorStage,
   InvestorType,
   ResourceType,
@@ -88,6 +92,22 @@ export interface Investor {
   /** Deals and website matches behind voice_ai, plus one note per website scan. */
   voice_evidence: unknown;
   voice_checked_at: Timestamp | null;
+  /** From data/early-stage-investors.csv (npm run import:early). */
+  early_startups: string[] | null;
+  early_deal_count: number | null;
+  last_early_deal: string | null;
+  sector_note: string | null;
+  /** From the investor's own website (npm run qualify). */
+  geo_scope: GeoScope | null;
+  geo_note: string | null;
+  b2b: B2b | null;
+  ai_focus: AiFocus | null;
+  apply_url: string | null;
+  fit_status: FitStatus;
+  fit_reason: string | null;
+  /** Pages read, verified quotes, dropped answers and the checks behind fit_status. */
+  fit_evidence: unknown;
+  fit_checked_at: Timestamp | null;
   created_at: Timestamp;
 }
 

@@ -84,7 +84,7 @@ export interface CheckedAnswers {
 
 const INVEST_WORDS = /invest|fund|capital|portfolio|venture|backs?\b|backing|seed|startup|start-up|founder|entrepreneur|cheque|check size|ticket/i;
 
-const STAGE_PATTERNS: Record<InvestorStage, RegExp> = {
+export const STAGE_PATTERNS: Record<InvestorStage, RegExp> = {
   pre_seed: /pre[- ]?seed/,
   seed: /\bseed\b/, // tested after "pre-seed" is taken out of the quote
   series_a: /series a\b/,

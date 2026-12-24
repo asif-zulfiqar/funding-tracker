@@ -21,7 +21,12 @@
     "export:vc": "node scripts/export-vc.ts",
     "import:voice": "node scripts/import-voice.ts",
     "scan:voice": "node scripts/scan-voice.ts",
-    "export:voice": "node scripts/export-voice.ts"
+    "export:voice": "node scripts/export-voice.ts",
+    "import:early": "node scripts/import-early.ts",
+    "qualify": "node scripts/qualify.ts",
+    "export:fit": "node scripts/export-fit.ts",
+    "fix:websites": "node scripts/fix-websites.ts",
+    "auto": "node scripts/auto.ts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

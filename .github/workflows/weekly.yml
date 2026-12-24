@@ -1,0 +1,44 @@
+# Weekly run of npm run auto: qualify, scan:voice, then the exports.
+# The repository is public, so its logs are public: CI=true makes every step print counts
+# only, never firm names or data. The CSV files stay on the runner and are thrown away with
+# it: never upload them as artifacts. Secrets come only from GitHub Actions secrets.
+
+name: Weekly run
+
+on:
+  schedule:
+    - cron: "0 3 * * 1" # every Monday at 03:00 UTC
+  workflow_dispatch: # manual run from the Actions tab
+
+permissions:
+  contents: read
+
+concurrency:
+  group: weekly-auto
+  cancel-in-progress: false # one run at a time; a new one waits instead of stopping the old one
+
+jobs:
+  auto:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - run: npm run auto
+        env:
+          CI: "true"
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          AI_API_KEY: ${{ secrets.AI_API_KEY }}
+          AI_BASE_URL: ${{ secrets.AI_BASE_URL }}
+          AI_MODELS: ${{ secrets.AI_MODELS }}
+          VOICE_STARTUPS_CSV: ${{ secrets.VOICE_STARTUPS_CSV }}
