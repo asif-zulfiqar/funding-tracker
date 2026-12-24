@@ -53,6 +53,10 @@ export type ResourceType = (typeof RESOURCE_TYPES)[number];
 export const CHECK_STATUSES = ["unchecked", "confirmed", "needs_review"] as const;
 export type CheckStatus = (typeof CHECK_STATUSES)[number];
 
+/** Whether a VC firm invests in Voice AI (stored in investors.voice_ai). */
+export const VOICE_AI_VALUES = ["yes", "not_found", "not_checked"] as const;
+export type VoiceAi = (typeof VOICE_AI_VALUES)[number];
+
 export const TASK_STATUSES = ["pending", "running", "done", "failed"] as const;
 export type TaskStatus = (typeof TASK_STATUSES)[number];
 

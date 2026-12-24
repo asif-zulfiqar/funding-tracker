@@ -32,19 +32,22 @@ or GitHub Actions.
 - `npm run import:sec` imports VC-only advisers (Form ADV 2B(1) = Y) from `data/sec-exempt-advisers.csv` as confirmed by the SEC record; `--dry-run` prints counts and touches nothing. Safe to run twice
 - `npm run verify` checks unchecked VC firms on their own websites (`--countries`, `--max-searches N` for website searches, `--max-tokens N`, `--limit N`); resumes by itself
 - `npm run export:vc` writes `data/vc-firms.csv` (`--countries`), confirmed firms first, with a "confirmed by" column (SEC record or Firm website)
+- `npm run import:voice` imports Voice AI deals from `data/voice-deals.csv` (sets voice_ai 'yes', voice_startups, deal evidence); `--dry-run` prints counts and touches nothing. Safe to run twice
+- `npm run scan:voice` looks for Voice AI on VC firms' own websites, in code only (`--countries`, `--limit N`, `--concurrency N` default 8, max 10); resumes by itself
+- `npm run export:voice` writes `data/voice-vc-firms.csv`: VC firms with voice_ai 'yes'
 
 ## Collection
 
 - Native DashScope API with fetch (`scripts/lib/collect/ai.ts`, `dashscope.ts`). AI_BASE_URL ends with /api/v1. Multimodal models (e.g. qwen4-max) use /services/aigc/multimodal-generation/generation, others /services/aigc/text-generation/generation. Sources are `output.search_info.search_results[].url`. Docs: https://help.aliyun.com/en/model-studio/web-search
 - Tests use a fake server only. Never call the real API unless the owner asks for that step.
-- `npm run collect` does not crawl any website and never opens article pages. Only `npm run verify` opens web pages: a VC firm's own site, within the limits under Data quality.
+- `npm run collect` does not crawl any website and never opens article pages. Only `npm run verify` and `npm run scan:voice` open web pages: a VC firm's own site, within the limits under Data quality.
 - Code: `scripts/collect.ts`, `scripts/lib/collect/` (tasks, prompts, JSON parsing, source checks, validation, de-duplication, database writes). Keep the tests next to them up to date.
 - One task at a time, at most 2 retries, at most 1 call per second, skip tasks marked done, stop at the search limit.
 - Run order: countries PK, AE, QA, SA, then US, GB, CA, AU; in each, VC firms (3 searches: based there, AI/pre-seed/seed there, VC association or ecosystem portal), angels, accelerators, directories, grants, startups last; global tasks at the end.
 
 ## Verify (VC firm websites)
 
-- Code: `scripts/verify.ts`, `scripts/lib/verify/` (robots, fetcher, pages, website, quotes, answers, verify-firm, store). Tests use a fake local server and a fake model only.
+- Code: `scripts/verify.ts`, `scripts/lib/verify/` (robots, site-rules, fetcher, pages, website, quotes, answers, verify-firm, store). Tests use a fake local server and a fake model only.
 - A missing website costs one free search; directories, news sites, social sites, Crunchbase and LinkedIn are never accepted as a firm's website, and the site must be among that search's results.
 - Qwen reads the fetched text with search off. Every answer needs a short quote and page URL; code drops any answer whose quote is not in that page's fetched text.
 - confirmed only if all four pass: the site opens, the name matches, a quote shows it invests in startups, a quote or address shows the country. Otherwise needs_review with a clear reason.
@@ -55,6 +58,14 @@ or GitHub Actions.
 - Columns are found by header name, never by position; a missing column stops the import. Only name, main office country, website, latest filing date, 2B(1), SEC# and CRD are read: never phone numbers, street addresses or people's names.
 - Kept: 2B(1) = Y, main office country is one of our 8, latest filing within 12 months of the newest filing in the file, and a website of its own (first usable host in the cell; never an email, handle, profile page, or a site `websiteRejection` refuses). Repeats by website host or normalized name keep the newest filing.
 - Saved as type vc, status unverified, check_status confirmed (the SEC record is the evidence; the website is not opened), source_url `https://adviserinfo.sec.gov/firm/summary/<CRD>`. Saved firms (same normalized name, else same website host): fill nulls only; set confirmed only if not already confirmed. Inserts in batches of 500.
+
+## Voice AI (`import:voice`, `scan:voice`, `export:voice`)
+
+- Code: `scripts/import-voice.ts`, `scripts/scan-voice.ts`, `scripts/export-voice.ts`, `scripts/lib/voice/` (evidence, deals, match, scan-site, store, export). Columns from migration `20261224000300`: voice_ai ('yes', 'not_found', 'not_checked'), voice_startups, voice_evidence (JSON array), voice_checked_at. No AI calls anywhere. Tests use made-up data and a fake local server only.
+- import:voice never opens the source URLs. Investors match a saved one by website host first, then normalized name; new ones are type vc ('other' for Y Combinator, Alchemist, Forum Ventures, Antler), check_status unchecked, status unverified. Fill nulls only; evidence and startups are merged without repeats.
+- scan:voice follows the same website limits as verify (shared code in `scripts/lib/verify/site-rules.ts`), with fewer pages: robots.txt, home, the terms page if linked, the portfolio page if linked. One fetcher per site; only different sites run in parallel; a host gate keeps 2 s between requests to one host.
+- Matches, in code only: startups from `data/voice-startups.csv` (match=name: whole name, case-sensitive, or a link to its domain; match=link: only a link, skipped without a domain) and whole-word phrases (voice ai, voice agent(s), ai voice, conversational voice, speech ai, speech recognition, text-to-speech, voice technology). Link domains match by exact host or subdomain.
+- A match gives 'yes'; no match gives 'not_found' but never downgrades 'yes'; an unreadable site keeps voice_ai and records the reason in a {kind:'scan'} note. Never change check_status. Save after each firm.
 
 ## Zero cost (must spend nothing)
 - Search only with `enable_search: true` and `search_options` { search_strategy: "max", forced_search: true, enable_source: true }. Never `search_strategy` "agent" or "agent_max", never the `web_search` tool, never any `tools` list: all are paid. `assertFreeRequest` checks every request; keep `guards.test.ts` passing.
@@ -91,4 +102,5 @@ types, and no TypeScript-only syntax such as `enum`.
 - Save everything as unverified. For angels, public professional details only: never a personal email or phone.
 - Check a site's terms and robots.txt before collecting from it. If the terms forbid automation, or cannot be found, stop and ask the owner.
 - Exception: a VC firm's own public website may be opened by `npm run verify`, within these limits only: robots.txt first; at most 4 pages (home, about, portfolio, contact) plus its terms page if the home page links one; if those terms forbid automated access, use nothing from the site and mark it needs_review; one request at a time, at least 2 seconds apart (longer if robots.txt asks), 20 second timeout; never get around a block or CAPTCHA. Save LinkedIn, contact and portfolio URLs only when linked on the firm's own site; never open LinkedIn; never save personal emails or phone numbers.
-- Never scrape FinSMEs, Crunchbase or LinkedIn. Respect robots.txt and crawl delays. These bans stay for `npm run verify` too.
+- `npm run scan:voice` follows the same website limits as verify, with fewer pages: robots.txt first; the home page and the portfolio page only, plus the terms page if the home page links one; if those terms forbid automated access, use nothing from the site; one request at a time per site, at least 2 seconds apart (longer if robots.txt asks), 20 second timeout; never get around a block or CAPTCHA. Only different sites may be read in parallel (at most 10).
+- Never scrape FinSMEs, Crunchbase or LinkedIn. Respect robots.txt and crawl delays. These bans stay for `npm run verify` and `npm run scan:voice` too.

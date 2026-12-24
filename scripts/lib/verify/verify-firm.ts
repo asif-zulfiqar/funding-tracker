@@ -12,19 +12,17 @@
 import { COUNTRIES } from "../../../shared/constants.ts";
 import { isPlainObject, parseItemsJson } from "../collect/json.ts";
 import { checkAnswers, decide, nameOnPages, type CheckedAnswers, type Decision } from "./answers.ts";
-import type { Fetcher, FetchResult } from "./fetcher.ts";
-import { PRODUCT_TOKEN } from "./fetcher.ts";
+import type { Fetcher } from "./fetcher.ts";
 import { extractLinks, htmlToText, type PageLink } from "./html.ts";
 import { findPages, linkedinCompanyUrl, termsForbidAutomation, type PageKind } from "./pages.ts";
 import type { FetchedPage } from "./quotes.ts";
-import { isAllowed, robotsOutcome, type RobotsPolicy } from "./robots.ts";
+import { createRobotsGate, isHtml, isOk, MIN_READABLE_TEXT, problemReason } from "./site-rules.ts";
 import { buildWebsitePrompt, hostOf, pickWebsite, siteRoot, websiteRejection, type WebsiteSearchResult } from "./website.ts";
 
 export const MAX_CONTENT_PAGES = 4;
-export const MAX_CRAWL_DELAY_SECONDS = 30;
+export { MAX_CRAWL_DELAY_SECONDS } from "./site-rules.ts";
 const PAGE_TEXT_LIMIT = 8_000;
 const TOTAL_TEXT_LIMIT = 28_000;
-const MIN_READABLE_TEXT = 200;
 const JSON_RETRIES = 2;
 
 export interface FirmToCheck {
@@ -144,15 +142,6 @@ export function buildVerifyPrompt(firm: FirmToCheck, pages: readonly FetchedPage
   ].join("\n");
 }
 
-function problemReason(result: FetchResult): string {
-  if (result.problem === "blocked") return `blocked or CAPTCHA (HTTP ${result.status ?? "?"})`;
-  if (result.problem) return `site did not open (${result.detail ?? result.problem})`;
-  return `site did not open (HTTP ${result.status})`;
-}
-
-const isHtml = (r: FetchResult) => r.contentType === "" || /text\/html|application\/xhtml\+xml/.test(r.contentType);
-const isOk = (r: FetchResult) => r.problem === null && r.status !== null && r.status >= 200 && r.status < 300;
-
 export async function verifyFirm(firm: FirmToCheck, deps: VerifyDeps): Promise<VerifyResult> {
   const now = deps.now ?? (() => new Date());
   const { fetcher } = deps;
@@ -188,35 +177,9 @@ export async function verifyFirm(firm: FirmToCheck, deps: VerifyDeps): Promise<V
   evidence.website = website;
 
   // 2. robots.txt, per site (origin), read before any page of that site.
-  const policies = new Map<string, RobotsPolicy | string>();
-  const robotsFor = async (url: string): Promise<RobotsPolicy | string> => {
-    const origin = new URL(url).origin;
-    const known = policies.get(origin);
-    if (known !== undefined) return known;
-    const robotsUrl = `${origin}/robots.txt`;
-    const res = await fetcher.get(robotsUrl);
-    let value: RobotsPolicy | string;
-    if (res.problem === "blocked") value = `blocked or CAPTCHA on robots.txt (HTTP ${res.status ?? "?"})`;
-    else if (res.problem) value = `site did not open (${res.detail ?? res.problem})`;
-    else {
-      const outcome = robotsOutcome(res.status, res.body, PRODUCT_TOKEN);
-      value = outcome.ok ? outcome.policy : outcome.reason;
-    }
-    evidence.robots.push({ url: robotsUrl, status: res.status, crawl_delay: typeof value === "string" ? null : value.crawlDelaySeconds });
-    if (typeof value !== "string" && value.crawlDelaySeconds !== null && value.crawlDelaySeconds > MAX_CRAWL_DELAY_SECONDS) {
-      value = `robots.txt asks for ${value.crawlDelaySeconds} s between requests, more than this check waits`;
-    }
-    if (typeof value !== "string") fetcher.setDelaySeconds(value.crawlDelaySeconds ?? 0);
-    policies.set(origin, value);
-    return value;
-  };
+  const gate = createRobotsGate(fetcher, (read) => evidence.robots.push(read));
   /** null when allowed, else the reason. */
-  const robotsBlock = async (url: string): Promise<string | null> => {
-    const policy = await robotsFor(url);
-    if (typeof policy === "string") return policy;
-    const u = new URL(url);
-    return isAllowed(policy, `${u.pathname}${u.search}`) ? null : "blocked by robots.txt";
-  };
+  const robotsBlock = (url: string): Promise<string | null> => gate.block(url);
 
   // 3. Home page.
   const homeBlock = await robotsBlock(website);

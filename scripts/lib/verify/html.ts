@@ -57,11 +57,16 @@ function attribute(tag: string, name: string): string | null {
   return m ? decodeEntities(m[1] ?? m[2] ?? m[3] ?? "").trim() : null;
 }
 
-/** Links of the page. Personal contact links (mailto:, tel:) are never returned. */
-export function extractLinks(html: string, pageUrl: string): PageLink[] {
+/**
+ * Links of the page. Personal contact links (mailto:, tel:) are never returned.
+ * By default links inside scripts, styles, noscript, templates and the like are dropped;
+ * keepAllBlocks reads them too (npm run scan:voice, for logos in noscript or templates).
+ */
+export function extractLinks(html: string, pageUrl: string, options: { keepAllBlocks?: boolean } = {}): PageLink[] {
   const links: PageLink[] = [];
   const seen = new Set<string>();
-  const cleaned = html.replace(/<!--[\s\S]*?-->/g, " ").replace(DROP_BLOCKS, " ");
+  const withoutComments = html.replace(/<!--[\s\S]*?-->/g, " ");
+  const cleaned = options.keepAllBlocks ? withoutComments : withoutComments.replace(DROP_BLOCKS, " ");
   for (const m of cleaned.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a\s*>/gi)) {
     const href = attribute(` ${m[1]}`, "href");
     if (!href) continue;

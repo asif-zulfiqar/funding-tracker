@@ -18,7 +18,10 @@
     "import:vc": "node scripts/import-vc.ts",
     "import:sec": "node scripts/import-sec.ts",
     "verify": "node scripts/verify.ts",
-    "export:vc": "node scripts/export-vc.ts"
+    "export:vc": "node scripts/export-vc.ts",
+    "import:voice": "node scripts/import-voice.ts",
+    "scan:voice": "node scripts/scan-voice.ts",
+    "export:voice": "node scripts/export-voice.ts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

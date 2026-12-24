@@ -13,6 +13,7 @@ import type {
   RoundStatus,
   Stage,
   TaskStatus,
+  VoiceAi,
 } from "./constants.ts";
 
 /** ISO 8601 timestamp string, e.g. "2026-12-23T10:00:00+00:00". */
@@ -81,6 +82,12 @@ export interface Investor {
   /** Pages fetched and the verified quotes behind each answer. */
   check_evidence: unknown;
   checked_at: Timestamp | null;
+  voice_ai: VoiceAi;
+  /** Voice AI startups it backed, from deals or its own website. */
+  voice_startups: string[] | null;
+  /** Deals and website matches behind voice_ai, plus one note per website scan. */
+  voice_evidence: unknown;
+  voice_checked_at: Timestamp | null;
   created_at: Timestamp;
 }
 

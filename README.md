@@ -79,14 +79,16 @@ The SQL files in `supabase/migrations` must be run in name order, once each.
    and click **Run**.
 5. Open a new query, paste `supabase/migrations/20261224000100_model_usage.sql` and click **Run**.
 6. Open a new query, paste `supabase/migrations/20261224000200_investor_checks.sql` and click **Run**.
-7. Run `npm run check`. Every line should show `OK`.
+7. Open a new query, paste `supabase/migrations/20261224000300_investor_voice_ai.sql` and click **Run**.
+8. Run `npm run check`. Every line should show `OK`.
 
 The first file creates the tables. The second turns on row level security: logged-in users can
 read and edit every table, and anonymous visitors get nothing. The third adds investor details
 (website, stages, focus, source, review status) and the `resources` and `collect_tasks` tables.
 The fourth adds `model_usage`, which keeps each AI model's token use across runs. The fifth adds
 the website-check columns to `investors` (`invests_in`, LinkedIn, contact and portfolio URLs,
-last investment, `check_status`, reason, evidence, date). All use the same access rules.
+last investment, `check_status`, reason, evidence, date). The sixth adds the Voice AI columns
+(`voice_ai`, `voice_startups`, `voice_evidence`, `voice_checked_at`). All use the same access rules.
 
 ## Collect data
 
@@ -256,6 +258,72 @@ Writes `data/vc-firms.csv`: name, country, invests in, stages, focus, website, L
 page, last investment, check status, confirmed by (`SEC record` or `Firm website`), reason,
 evidence URL, checked date. Confirmed firms come first, then needs_review, then unchecked.
 
+## Voice AI investors: import, scan, export
+
+These commands mark which VC firms invest in Voice AI. No AI is called in any of them.
+`voice_ai` is `yes`, `not_found` or `not_checked` (the default).
+
+### 1. Import known Voice AI deals
+
+Put deals in `data/voice-deals.csv` (UTF-8; a BOM at the start is fine), with this first line:
+
+```csv
+investor,investor_country,investor_website,startup,stage,date,source_url
+Example Ventures,US,https://example.vc,Example Voice,Seed,2026-03,https://example.com/article
+```
+
+```bash
+npm run import:voice -- --dry-run   # reads the file, prints counts, touches nothing
+npm run import:voice                # saves to Supabase
+```
+
+- The source URLs are never opened. A row without an investor, a startup or a web address in
+  `source_url` is left out. `date` is `YYYY-MM` or `YYYY-MM-DD`; anything else is saved as null.
+- An investor is matched to a saved one by website host first, then by name (ignoring case,
+  punctuation and words like LLC). A new one is saved as type `vc` (`other` for Y Combinator,
+  Alchemist, Forum Ventures and Antler), `unchecked` and `unverified`. An empty country is
+  saved as null. A website on a directory or social site is reported and left out.
+- The investor gets `voice_ai` = `yes`, the startup in `voice_startups`, and the deal (startup,
+  stage, date, source URL) in `voice_evidence`. Only empty fields are filled. Running it twice
+  adds nothing.
+
+### 2. Scan the firms' own websites
+
+```bash
+npm run scan:voice -- --countries PK,AE,QA,SA --limit 20   # a small first run
+npm run scan:voice -- --concurrency 4                      # sites read in parallel (default 8, max 10)
+```
+
+For each VC firm with a website that has not been scanned yet:
+
+- The same website rules as `npm run verify`, with fewer pages: robots.txt first, then the home
+  page, the terms page if the home page links one (if it forbids automated access, nothing from
+  the site is used), and the portfolio page if linked. Nothing else.
+- One request at a time per site, at least 2 seconds apart (longer if robots.txt asks), 20 second
+  timeout. Only different sites are read at the same time. A block or CAPTCHA is never worked
+  around.
+- It looks, in code only, for startups listed in `data/voice-startups.csv` (`name,domain,match`)
+  and for phrases such as "voice AI", "voice agents", "speech recognition" and "text-to-speech"
+  (whole words: "invoice AI" does not count). `match=name`: the whole name, case-sensitive, or a
+  link to its domain. `match=link`: only a link to its domain (use this for common words like
+  Color or Arc); such rows without a domain are skipped.
+- A match sets `voice_ai` = `yes` with the page URL and a short snippet. No match sets
+  `not_found`, but a firm already `yes` stays `yes`. If the site cannot be read, `voice_ai` is
+  left as it was and the reason is saved. `check_status` is never changed.
+- Each firm is saved as soon as it is done; stop with Ctrl+C and run again to continue. To scan a
+  firm again, clear its `voice_checked_at` in Supabase.
+
+### 3. Export
+
+```bash
+npm run export:voice
+```
+
+Writes `data/voice-vc-firms.csv` with the VC firms whose `voice_ai` is `yes`: name, country,
+website, number of voice startups, voice startups, proof type (`deal`, `firm website` or
+`both`), proof links, check status. Ordered PK, AE, QA, SA, US, GB, CA, AU, then other
+countries; within each, most voice startups first.
+
 ## Turn off public sign-ups
 
 Only people you add by hand should be able to log in.
@@ -297,6 +365,9 @@ scripts on your computer.
 | `npm run import:sec` | Imports VC-only advisers from `data/sec-exempt-advisers.csv` as confirmed by the SEC record (`--dry-run` touches nothing) |
 | `npm run verify` | Checks unchecked VC firms on their own websites (`--countries`, `--max-searches N`, `--max-tokens N`, `--limit N`) |
 | `npm run export:vc` | Writes `data/vc-firms.csv` (`--countries`), confirmed firms first |
+| `npm run import:voice` | Imports Voice AI deals from `data/voice-deals.csv` (`--dry-run` touches nothing) |
+| `npm run scan:voice` | Looks for Voice AI on VC firms' own websites, in code only (`--countries`, `--limit N`, `--concurrency N`) |
+| `npm run export:voice` | Writes `data/voice-vc-firms.csv`: VC firms with `voice_ai` = `yes` |
 
 ## Rules for collected data
 
