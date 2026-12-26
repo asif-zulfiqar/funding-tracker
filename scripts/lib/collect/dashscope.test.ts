@@ -53,6 +53,15 @@ describe("buildRequestBody", () => {
     assert.equal(body.parameters.result_format, "message");
   });
 
+  test("thinking is turned off only when asked", () => {
+    for (const kind of ["text", "multimodal"] as const) {
+      const off = buildRequestBody(kind, "qwen4-max", "hi", false, { noThinking: true, maxOutputTokens: 16 }) as { parameters: Record<string, unknown> };
+      assert.deepEqual([off.parameters.enable_thinking, off.parameters.max_tokens, off.parameters.enable_search], [false, 16, false]);
+      const other = buildRequestBody(kind, "qwen4-max", "hi", true) as { parameters: Record<string, unknown> };
+      assert.equal("enable_thinking" in other.parameters, false);
+    }
+  });
+
   test("format-fix requests turn search off", () => {
     const body = buildRequestBody("multimodal", "qwen4-max", "fix", false) as { parameters: Record<string, unknown> };
     assert.equal(body.parameters.enable_search, false);

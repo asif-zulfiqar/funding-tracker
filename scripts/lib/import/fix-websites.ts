@@ -18,7 +18,7 @@ export interface WebsiteFix extends SavedWebsite {
 export function planWebsiteFixes(rows: readonly SavedWebsite[]): WebsiteFix[] {
   const fixes: WebsiteFix[] = [];
   for (const row of rows) {
-    const reason = websiteRejection(row.website);
+    const reason = websiteRejection(row.website, row.name);
     if (reason) fixes.push({ ...row, host: hostOf(row.website) ?? row.website, reason });
   }
   return fixes;

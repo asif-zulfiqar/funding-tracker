@@ -58,3 +58,10 @@ export async function saveUsageFile(usage: Map<string, ModelUsage>, file = TEST_
   await writeFile(`${file}.tmp`, JSON.stringify(Object.fromEntries(usage), null, 2));
   await rename(`${file}.tmp`, file);
 }
+
+/** Average tokens per call of a run, or null when there was no call. */
+export function averageTokens(t: { searchCalls: number; plainCalls: number; inputTokens: number; outputTokens: number; totalTokens: number }): { input: number; output: number; total: number } | null {
+  const calls = t.searchCalls + t.plainCalls;
+  if (calls === 0) return null;
+  return { input: Math.round(t.inputTokens / calls), output: Math.round(t.outputTokens / calls), total: Math.round(t.totalTokens / calls) };
+}

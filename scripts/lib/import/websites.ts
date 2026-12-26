@@ -18,7 +18,8 @@ export type CleanWebsite =
   | { ok: true; website: string; host: string }
   | { ok: false; reason: "no website" | "only email, social or directory addresses" };
 
-export function cleanWebsite(cell: string | null | undefined): CleanWebsite {
+/** firmName: allows a host that is that firm's own site only (see websiteRejection). */
+export function cleanWebsite(cell: string | null | undefined, firmName: string | null = null): CleanWebsite {
   const tokens = (cell ?? "")
     .split(/[\s;,|]+/)
     .map((t) => t.replace(/^[("'<[]+|[)"'>\].]+$/g, ""))
@@ -39,7 +40,7 @@ export function cleanWebsite(cell: string | null | undefined): CleanWebsite {
     if (!HOST.test(host) || u.username || u.password) continue;
     const website = `${u.protocol}//${host}/`;
     const bare = hostOf(website) as string;
-    if (websiteRejection(website)) continue;
+    if (websiteRejection(website, firmName)) continue;
     if (EXTRA_REJECTED_HOSTS.some((h) => bare === h || bare.endsWith(`.${h}`))) continue;
     return { ok: true, website, host: bare };
   }

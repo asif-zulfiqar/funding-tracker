@@ -158,7 +158,7 @@ export function planEarly(rows: string[][]): EarlyPlan {
     let website: string | null = null;
     const rawWebsite = cell("website");
     if (rawWebsite) {
-      const result = seedWebsite(rawWebsite);
+      const result = seedWebsite(rawWebsite, name);
       if ("website" in result) website = result.website;
       else warn(line, EARLY_WARNINGS.website, `website "${rawWebsite}" not used: ${result.reason}; saved without it`);
     }

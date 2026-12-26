@@ -13,6 +13,7 @@
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
     "check": "node scripts/check.ts",
+    "test:ai": "node scripts/test-ai.ts",
     "test": "node --test \"scripts/**/*.test.ts\"",
     "collect": "node scripts/collect.ts",
     "import:vc": "node scripts/import-vc.ts",

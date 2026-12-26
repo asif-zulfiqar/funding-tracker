@@ -4,11 +4,14 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { FitStatus } from "../../../shared/constants.ts";
 import { fillNulls } from "../collect/dedupe.ts";
+import { isPlainObject } from "../collect/json.ts";
+import { redecideFit, type Redecided } from "./decide.ts";
 import type { SavedEarly } from "./early.ts";
 import type { QualifyResult } from "./qualify-firm.ts";
 
 const PAGE = 1000;
 export const FIT_MIGRATION = "20261225000100_investor_fit.sql";
+export const LIKELY_MIGRATION = "20261226000100_investor_likely_directories.sql";
 
 async function selectAll<T>(build: (from: number, to: number) => PromiseLike<{ data: unknown; error: { message: string } | null }>, what: string): Promise<T[]> {
   const rows: T[] = [];
@@ -41,21 +44,36 @@ export interface QualifyCandidate {
   website: string | null;
   invests_in: string[] | null;
   early_deal_count: number;
+  fit_status: FitStatus;
 }
 
-/** Investors with early deals not qualified yet, most deals first (a stopped run resumes). */
-export function loadQualifyCandidates(db: SupabaseClient): Promise<QualifyCandidate[]> {
+/** Stops before any work when 'likely' could not be saved: the same migration adds this column. */
+export async function requireLikelyMigration(db: SupabaseClient): Promise<void> {
+  const { error } = await db.from("investors").select("directory_source").limit(1);
+  if (error) throw new Error(`the database is not ready: ${error.message}. Run migration ${LIKELY_MIGRATION}.`);
+}
+
+/**
+ * Investors with early deals to read. Normally those not qualified yet, most deals first (a
+ * stopped run resumes). With recheck: those already checked, the oldest check first, so a
+ * stopped recheck goes on with the ones it did not reach.
+ */
+export function loadQualifyCandidates(db: SupabaseClient, recheck = false): Promise<QualifyCandidate[]> {
   return selectAll<QualifyCandidate>(
-    (from, to) =>
-      db
+    (from, to) => {
+      const base = db
         .from("investors")
-        .select("id, name, type, country, website, invests_in, early_deal_count")
-        .gt("early_deal_count", 0)
-        .eq("fit_status", "unchecked")
+        .select("id, name, type, country, website, invests_in, early_deal_count, fit_status")
+        .gt("early_deal_count", 0);
+      const query = recheck
+        ? base.neq("fit_status", "unchecked").order("fit_checked_at", { ascending: true, nullsFirst: true })
+        : base.eq("fit_status", "unchecked");
+      return query
         .order("early_deal_count", { ascending: false })
         .order("created_at", { ascending: true })
         .order("id", { ascending: true })
-        .range(from, to),
+        .range(from, to);
+    },
     "load investors to qualify",
   );
 }
@@ -67,25 +85,89 @@ export interface SavedFit {
   geo_scope: string | null;
   geo_note: string | null;
   apply_url: string | null;
+  fit_status: FitStatus;
+  fit_reason: string | null;
+  fit_evidence: unknown;
+  early_deal_count: number | null;
 }
 
-/** The update after qualify: the fit columns, plus details that fill nulls only. */
-export function buildFitPatch(saved: SavedFit, result: QualifyResult): Record<string, unknown> {
+/** The update after qualify: the fit columns, plus details that fill nulls only ("not_stated" counts as empty). */
+export function buildFitPatch(saved: Omit<SavedFit, "fit_status" | "fit_reason" | "fit_evidence" | "early_deal_count">, result: QualifyResult): Record<string, unknown> {
   const patch: Record<string, unknown> = {
     fit_status: result.status,
     fit_reason: result.reason,
     fit_evidence: result.evidence,
     fit_checked_at: result.checkedAt,
   };
-  if (result.fields) Object.assign(patch, fillNulls(saved as unknown as Record<string, unknown>, result.fields as unknown as Record<string, unknown>));
+  if (result.fields) {
+    const known: Record<string, unknown> = Object.fromEntries(Object.entries(saved).map(([k, v]) => [k, v === "not_stated" ? null : v]));
+    Object.assign(patch, fillNulls(known, result.fields as unknown as Record<string, unknown>));
+  }
   return patch;
 }
 
-export async function saveFit(db: SupabaseClient, id: string, result: QualifyResult): Promise<void> {
-  const { data, error } = await db.from("investors").select("stages, ai_focus, b2b, geo_scope, geo_note, apply_url").eq("id", id).single();
+/**
+ * On a recheck, a site that did not open this time does not replace an earlier good reading:
+ * the saved evidence is kept and only decided again. Null when the new result should be saved.
+ */
+export function keptReading(saved: SavedFit, result: QualifyResult): Redecided | null {
+  if (!result.temporary || saved.fit_status === "unchecked" || !isPlainObject(saved.fit_evidence)) return null;
+  const again = redecideFit(saved);
+  return again && again.evidence.site_problem === null ? again : null;
+}
+
+/** Saves one result. fromStatus: the status it was loaded with, so a change made meanwhile is kept. */
+export async function saveFit(db: SupabaseClient, id: string, fromStatus: FitStatus, result: QualifyResult): Promise<{ status: Redecided["status"]; reason: string; kept: boolean }> {
+  const { data, error } = await db
+    .from("investors")
+    .select("stages, ai_focus, b2b, geo_scope, geo_note, apply_url, fit_status, fit_reason, fit_evidence, early_deal_count")
+    .eq("id", id)
+    .single();
   if (error) throw new Error(`read investor: ${error.message}`);
-  const update = await db.from("investors").update(buildFitPatch(data as SavedFit, result)).eq("id", id).eq("fit_status", "unchecked");
+  const saved = data as SavedFit;
+  const kept = keptReading(saved, result);
+  const { stages, ai_focus, b2b, geo_scope, geo_note, apply_url } = saved;
+  const patch = kept
+    ? { fit_status: kept.status, fit_reason: kept.reason, fit_evidence: kept.evidence, fit_checked_at: result.checkedAt }
+    : buildFitPatch({ stages, ai_focus, b2b, geo_scope, geo_note, apply_url }, result);
+  const update = await db.from("investors").update(patch).eq("id", id).eq("fit_status", fromStatus);
   if (update.error) throw new Error(`save fit: ${update.error.message}`);
+  return kept ? { status: kept.status, reason: kept.reason, kept: true } : { status: result.status, reason: result.reason, kept: false };
+}
+
+export interface RedecideRow {
+  id: string;
+  name: string;
+  country: string | null;
+  invests_in: string[] | null;
+  early_deal_count: number | null;
+  fit_status: FitStatus;
+  fit_reason: string | null;
+  fit_evidence: unknown;
+}
+
+/** Every investor already checked, for --redecide. */
+export function loadRedecideRows(db: SupabaseClient): Promise<RedecideRow[]> {
+  return selectAll<RedecideRow>(
+    (from, to) =>
+      db
+        .from("investors")
+        .select("id, name, country, invests_in, early_deal_count, fit_status, fit_reason, fit_evidence")
+        .neq("fit_status", "unchecked")
+        .order("id", { ascending: true })
+        .range(from, to),
+    "load checked investors",
+  );
+}
+
+/** Saves a new decision from saved evidence. fit_checked_at stays: the website was not read again. */
+export async function saveRedecided(db: SupabaseClient, row: RedecideRow, d: Redecided): Promise<void> {
+  const { error } = await db
+    .from("investors")
+    .update({ fit_status: d.status, fit_reason: d.reason, fit_evidence: d.evidence })
+    .eq("id", row.id)
+    .eq("fit_status", row.fit_status);
+  if (error) throw new Error(`save fit: ${error.message}`);
 }
 
 export interface FitRow {
@@ -107,14 +189,14 @@ export interface FitRow {
   fit_evidence: unknown;
 }
 
-/** fit and review only: not_fit is never exported. */
+/** fit, likely and review only: not_fit is never exported. */
 export function loadFitInvestors(db: SupabaseClient): Promise<FitRow[]> {
   return selectAll<FitRow>(
     (from, to) =>
       db
         .from("investors")
         .select("name, type, country, website, apply_url, stages, ai_focus, b2b, geo_scope, geo_note, early_deal_count, early_startups, last_early_deal, fit_status, fit_reason, fit_evidence")
-        .in("fit_status", ["fit", "review"])
+        .in("fit_status", ["fit", "likely", "review"])
         .order("name", { ascending: true })
         .range(from, to),
     "load fit investors",

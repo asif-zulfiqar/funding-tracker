@@ -26,11 +26,11 @@ const readPage = (url: string, body: string): ScannedPage => ({
 });
 
 /** Home page and portfolio page of the site, or the reason it could not be read. */
-export async function readFirmSite(website: string, fetcher: Fetcher): Promise<SiteRead> {
+export async function readFirmSite(website: string, fetcher: Fetcher, firmName: string | null = null): Promise<SiteRead> {
   const tried: string[] = [];
   const fail = (reason: string): SiteRead => ({ ok: false, reason, pagesTried: tried });
   const root = siteRoot(website);
-  const rejection = websiteRejection(root);
+  const rejection = websiteRejection(root, firmName);
   if (!root || rejection) return fail(`saved website ${website} not used: ${rejection ?? "not a web address"}`);
 
   const gate = createRobotsGate(fetcher);
@@ -40,7 +40,7 @@ export async function readFirmSite(website: string, fetcher: Fetcher): Promise<S
   tried.push(home.url);
   if (!isOk(home)) return fail(problemReason(home));
   if (!isHtml(home)) return fail("site did not open (not an HTML page)");
-  const finalRejection = websiteRejection(home.url);
+  const finalRejection = websiteRejection(home.url, firmName);
   if (finalRejection) return fail(`website redirects to ${hostOf(home.url)}: ${finalRejection}`);
   if (new URL(home.url).origin !== new URL(root).origin) {
     const redirectBlock = await gate.block(home.url);
@@ -84,8 +84,8 @@ export interface FirmScan {
 }
 
 /** Reads the site and looks for Voice AI startups and phrases, in code only. */
-export async function scanFirm(website: string, fetcher: Fetcher, startups: readonly VoiceStartup[], now: () => Date = () => new Date()): Promise<FirmScan> {
-  const read = await readFirmSite(website, fetcher);
+export async function scanFirm(website: string, fetcher: Fetcher, startups: readonly VoiceStartup[], now: () => Date = () => new Date(), firmName: string | null = null): Promise<FirmScan> {
+  const read = await readFirmSite(website, fetcher, firmName);
   const checkedAt = now().toISOString();
   if (!read.ok) {
     return { found: null, matches: [], note: { kind: "scan", result: "unread", reason: read.reason, pages: read.pagesTried, checked_at: checkedAt } };

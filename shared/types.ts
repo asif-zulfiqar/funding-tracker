@@ -108,6 +108,15 @@ export interface Investor {
   /** Pages read, verified quotes, dropped answers and the checks behind fit_status. */
   fit_evidence: unknown;
   fit_checked_at: Timestamp | null;
+  /** From investor directories. Public professional names only, never an email or phone. */
+  contact_names: string[] | null;
+  verticals: string[] | null;
+  check_size: string | null;
+  leads_rounds: string | null;
+  cold_investments: string | null;
+  founder_notes: string | null;
+  directory_source: string[] | null;
+  directory_data: unknown;
   created_at: Timestamp;
 }
 

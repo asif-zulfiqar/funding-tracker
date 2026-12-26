@@ -12,7 +12,7 @@ const CSV = [
   "https://alpha.example,Alpha Fund LLC,Fits,Fund or other investor,,,,,,,,,,",
   ",Jane Example,To check,Person (angel),UK,1,2026-01,Talkbox,,,,,,",
   "https://ycombinator.com,Y Combinator,Fits,Accelerator / program,USA,5,2026-13,Talkbox,,,,not a url,,",
-  ",Beta Holdings,To check,Company or institution,Narnia,x,,,,,,,,",
+  "https://ycombinator.com,Beta Holdings,To check,Company or institution,Narnia,x,,,,,,,,",
   ",,To check,Fund or other investor,USA,1,2026-01,,,,,,,",
 ].join("\r\n");
 
@@ -36,7 +36,7 @@ test("planEarly: header by name, repeats merged, Fit for us never imported, warn
   assert.deepEqual(p.investors.map((i) => [i.name, i.type, i.country, i.website]), [
     ["Alpha Fund", "vc", "US", "https://www.alpha.example/"],
     ["Jane Example", "angel", "GB", null],
-    ["Y Combinator", "other", "US", null],
+    ["Y Combinator", "other", "US", "https://ycombinator.com/"],
     ["Beta Holdings", "other", null, null],
   ]);
   const alpha = p.investors[0];
@@ -48,10 +48,10 @@ test("planEarly: header by name, repeats merged, Fit for us never imported, warn
   assert.equal(alpha.apply_url, "https://alpha.example/apply");
   assert.ok(!JSON.stringify(p.investors).includes("Fits"));
   assert.deepEqual(p.warnings.map((w) => [w.line, w.kind]), [
-    [5, "Website not used (saved without it)"],
     [5, "Latest deal is not YYYY-MM or YYYY-MM-DD (saved as null)"],
     [5, "Apply link is not a web address (saved without it)"],
     [6, "Country not recognised (saved as null)"],
+    [6, "Website not used (saved without it)"],
     [6, "deal count is not a whole number (saved as null)"],
   ]);
   assert.throws(() => planEarly([["Investor", "Type"]]), /no column "Country"/);

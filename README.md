@@ -60,7 +60,18 @@ project and an Alibaba Cloud Model Studio API key.
    It lists any missing variables by name, confirms every table and the newer columns can be
    reached with the secret key, and confirms anonymous visitors are blocked.
 
-5. Start the dashboard:
+5. Check that each AI model works:
+
+   ```bash
+   npm run test:ai
+   ```
+
+   It makes one tiny call to every model in `AI_MODELS`, with search and thinking off, and prints
+   `OK` or `FAILED`, the time, the tokens and the reason of a failure: wrong key, wrong model
+   name, free quota finished, wrong region or URL, or network. The key is never printed. Tokens
+   are added to `model_usage`. It ends with exit code 1 if any model fails.
+
+6. Start the dashboard:
 
    ```bash
    npm run dev
@@ -82,7 +93,9 @@ The SQL files in `supabase/migrations` must be run in name order, once each.
 6. Open a new query, paste `supabase/migrations/20261224000200_investor_checks.sql` and click **Run**.
 7. Open a new query, paste `supabase/migrations/20261224000300_investor_voice_ai.sql` and click **Run**.
 8. Open a new query, paste `supabase/migrations/20261225000100_investor_fit.sql` and click **Run**.
-9. Run `npm run check`. Every line should show `OK`.
+9. Open a new query, paste `supabase/migrations/20261226000100_investor_likely_directories.sql`
+   and click **Run**.
+10. Run `npm run check`. Every line should show `OK`.
 
 The first file creates the tables. The second turns on row level security: logged-in users can
 read and edit every table, and anonymous visitors get nothing. The third adds investor details
@@ -92,7 +105,9 @@ the website-check columns to `investors` (`invests_in`, LinkedIn, contact and po
 last investment, `check_status`, reason, evidence, date). The sixth adds the Voice AI columns
 (`voice_ai`, `voice_startups`, `voice_evidence`, `voice_checked_at`). The seventh adds the
 early-stage and fit columns (`early_deal_count`, `geo_scope`, `b2b`, `ai_focus`, `apply_url`,
-`fit_status` and others). All use the same access rules.
+`fit_status` and others). The eighth allows `fit_status` = `likely` and adds columns for details
+from investor directories (`contact_names`, `verticals`, `check_size`, `leads_rounds`,
+`cold_investments`, `founder_notes`, `directory_source`, `directory_data`). All use the same access rules.
 
 ## Collect data
 
@@ -355,6 +370,8 @@ npm run import:early                # saves to Supabase
 ```bash
 npm run qualify -- --limit 10                 # a small first run
 npm run qualify -- --countries US,GB --max-tokens 500000
+npm run qualify -- --redecide                 # apply the rules again to saved evidence: no web, no AI
+npm run qualify -- --recheck --limit 20       # read again investors already checked
 ```
 
 - Takes investors with early deals that are not checked yet, most deals first. People (angels)
@@ -367,10 +384,19 @@ npm run qualify -- --countries US,GB --max-tokens 500000
   fails. Text on the page is treated as data, never as instructions.
 - **Code decides, not the AI:**
   - **not_fit**: a quote says consumer only, only Series A or later, or limited to one region.
-  - **fit**: none of those, pre-seed/seed shown by a quote or an early deal, AI yes, B2B yes,
-    and geography global or several regions.
-  - **review**: everything else, with the missing points in the reason. "Not stated" never
-    counts as yes. A site that cannot be read is review too.
+  - **fit**: early stage, AI, B2B and geography (global or several regions) all shown.
+  - **likely**: early stage and AI shown and nothing rules it out, but B2B and/or geography is
+    not stated. The reason names what is not stated.
+  - **review**: everything else, with the missing points in the reason.
+- Early stage and AI are shown by a website quote or by an early deal (every early deal in the
+  file is a voice AI startup). B2B and geography are shown only by a website quote. "Not stated"
+  never counts as yes. Each point keeps where it came from: `website` or `deal`.
+- If the website could not be read, the result is `likely` at most, and the reason says so.
+- `--redecide` uses the saved evidence only: no website is opened, no AI is called.
+- `--recheck` starts with the oldest check, so a stopped recheck goes on where it stopped. If a
+  site does not open this time, an earlier good reading is kept.
+- Model thinking is turned off for `qualify` (`enable_thinking: false`): Qwen3.5 and later think
+  by default, and thinking counts as output tokens. The run prints the average tokens per call.
 - Saves after each investor; stop any time and run again to continue. The same zero-cost
   guards as `collect` apply (model fallback, `--max-tokens`, refuses to run from 9 January 2027).
 
@@ -380,9 +406,11 @@ npm run qualify -- --countries US,GB --max-tokens 500000
 npm run export:fit
 ```
 
-Writes `data/fit-investors.csv`: fit first, then review (never not_fit), most early deals first.
+Writes `data/fit-investors.csv`: fit first, then likely, then review (never not_fit), most early
+deals first.
 Columns: name, type, country, website, apply link, stages, AI, B2B, geography, geography note,
-early deals, startups, last deal, status, reason, proof links.
+early deals, startups, last deal, status, reason, points from (website or deal), proof links.
+AI, B2B and geography are the values the decision used.
 
 ### Wrong websites
 
@@ -393,7 +421,8 @@ npm run fix:websites                # sets them to null and resets voice_checked
 
 Clears saved websites that are not a firm's own site: directories, news and social sites, and
 podcasts.apple.com, open.spotify.com, snapchat.com, carta.com, view.ceros.com, arkpes.com,
-netagesolutions.com and fiscloudservices.com.
+netagesolutions.com and fiscloudservices.com. ycombinator.com is accepted only as the website of
+Y Combinator itself.
 
 ## Weekly run (GitHub Actions)
 
@@ -456,6 +485,7 @@ scripts on your computer.
 | `npm run typecheck` | Runs the TypeScript compiler |
 | `npm test` | Runs the unit tests in `scripts/` with Node's built-in test runner |
 | `npm run check` | Checks `.env.local` and the database |
+| `npm run test:ai` | One tiny call to every model in `AI_MODELS`: OK or FAILED with the reason |
 | `npm run collect -- --test` | Runs 4 sample tasks and prints the results. Writes nothing to the database. |
 | `npm run collect` | Runs the collection and saves to Supabase (`--max-searches N`, default 50; `--max-tokens N` per model, default 900,000; `--only` kinds; `--countries` codes). Refuses to run from 9 January 2027 (UTC+8). |
 | `npm run import:vc` | Imports `data/vc-seed.csv` as unchecked VC firms, skipping duplicates |
@@ -466,8 +496,8 @@ scripts on your computer.
 | `npm run scan:voice` | Looks for Voice AI on VC firms' own websites, in code only (`--countries`, `--limit N`, `--concurrency N`) |
 | `npm run export:voice` | Writes `data/voice-vc-firms.csv`: VC firms with `voice_ai` = `yes` |
 | `npm run import:early` | Imports `data/early-stage-investors.csv` (`--dry-run` touches nothing) |
-| `npm run qualify` | Decides fit / review / not_fit on investors' own websites (`--limit N`, `--max-tokens N`, `--countries`) |
-| `npm run export:fit` | Writes `data/fit-investors.csv`: fit first, then review |
+| `npm run qualify` | Decides fit / likely / review / not_fit on investors' own websites (`--limit N`, `--max-tokens N`, `--countries`, `--redecide`, `--recheck`) |
+| `npm run export:fit` | Writes `data/fit-investors.csv`: fit first, then likely, then review |
 | `npm run fix:websites` | Clears saved websites that are not a firm's own site (`--dry-run`) |
 | `npm run auto` | Runs qualify, scan:voice and the exports in order; used by the weekly GitHub Actions run |
 

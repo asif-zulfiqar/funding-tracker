@@ -24,7 +24,9 @@ test("planWebsiteFixes lists only rejected websites, counted per host", () => {
     { id: "2", name: "Fund Two", website: "https://podcasts.apple.com/us/podcast/fund-two/id9" },
     { id: "3", name: "Fund Three", website: "https://www.linkedin.com/company/fund-three" },
     { id: "4", name: "Fund Four", website: "https://podcasts.apple.com/us/podcast/fund-four/id8" },
+    { id: "5", name: "Y Combinator", website: "https://www.ycombinator.com/" },
+    { id: "6", name: "Fund Six", website: "https://www.ycombinator.com/companies/six" },
   ]);
-  assert.deepEqual(fixes.map((f) => f.id), ["2", "3", "4"]);
-  assert.deepEqual(countByHost(fixes), [["podcasts.apple.com", 2], ["linkedin.com", 1]]);
+  assert.deepEqual(fixes.map((f) => f.id), ["2", "3", "4", "6"]);
+  assert.deepEqual(countByHost(fixes), [["podcasts.apple.com", 2], ["linkedin.com", 1], ["ycombinator.com", 1]]);
 });

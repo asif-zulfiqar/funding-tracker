@@ -6,7 +6,7 @@
 //    (only those the home page links). At most 12,000 characters of their text in all.
 // 4. Qwen with search off answers in JSON with a quote and page URL for each answer; code
 //    checks every quote and drops what fails.
-// 5. decideFit (code) gives fit, not_fit or review.
+// 5. decideFit (code) gives fit, likely, not_fit or review.
 // The fetcher and the model are passed in, so tests use a fake site and a fake model.
 
 import type { InvestorStage } from "../../../shared/constants.ts";
@@ -46,15 +46,26 @@ export interface FitFields {
   apply_url: string | null;
 }
 
+interface SavedQuote {
+  value: unknown;
+  quote: string;
+  page_url: string;
+  /** stages only: the quote says these are the only stages. */
+  only?: boolean;
+}
+
 export interface FitEvidence {
   website: string | null;
   pages: { kind: "home" | "terms" | "info" | "apply"; url: string; status: number | null; used: boolean }[];
   robots: RobotsRead[];
   terms: { url: string; forbids: string | null } | null;
-  quotes: Record<string, { value: unknown; quote: string; page_url: string }>;
+  /** Why nothing from the website was used, or null. */
+  site_problem: string | null;
+  quotes: Record<string, SavedQuote>;
   dropped: { field: string; reason: string }[];
   early_deal_count: number;
-  checks: FitDecision["checks"];
+  /** Each point with where it came from: website or deal. */
+  checks: FitDecision["checks"] | null;
   notes: string[];
 }
 
@@ -64,6 +75,8 @@ export interface QualifyResult {
   checkedAt: string;
   /** Only when the site was read and the model answered. */
   fields: FitFields | null;
+  /** The site did not open or the answer was unusable this time: --recheck keeps an earlier good reading. */
+  temporary: boolean;
   evidence: FitEvidence;
 }
 
@@ -82,16 +95,19 @@ export async function qualifyFirm(firm: FirmToQualify, deps: QualifyDeps): Promi
   const now = deps.now ?? (() => new Date());
   const { fetcher } = deps;
   const evidence: FitEvidence = {
-    website: null, pages: [], robots: [], terms: null, quotes: {}, dropped: [], early_deal_count: firm.early_deal_count, checks: null, notes: [],
+    website: null, pages: [], robots: [], terms: null, site_problem: null, quotes: {}, dropped: [], early_deal_count: firm.early_deal_count, checks: null, notes: [],
   };
-  const finish = (decision: FitDecision, fields: FitFields | null = null): QualifyResult => {
+  const finish = (decision: FitDecision, fields: FitFields | null = null, temporary = false): QualifyResult => {
     evidence.checks = decision.checks;
-    return { status: decision.status, reason: decision.reason, checkedAt: now().toISOString(), fields, evidence };
+    return { status: decision.status, reason: decision.reason, checkedAt: now().toISOString(), fields, temporary, evidence };
   };
-  const siteProblem = (problem: string) => finish(decideFit({ answers: null, earlyDealCount: firm.early_deal_count, siteProblem: problem }));
+  const siteProblem = (problem: string, temporary = problem.includes("site did not open")) => {
+    evidence.site_problem = problem;
+    return finish(decideFit({ answers: null, earlyDealCount: firm.early_deal_count, siteProblem: problem }), null, temporary);
+  };
 
   const root = siteRoot(firm.website);
-  const rejection = websiteRejection(root);
+  const rejection = websiteRejection(root, firm.name);
   if (!root || rejection) return siteProblem(`saved website ${firm.website} not used: ${rejection ?? "not a web address"}`);
   evidence.website = root;
 
@@ -102,7 +118,7 @@ export async function qualifyFirm(firm: FirmToQualify, deps: QualifyDeps): Promi
   evidence.pages.push({ kind: "home", url: home.url, status: home.status, used: false });
   if (!isOk(home)) return siteProblem(problemReason(home));
   if (!isHtml(home)) return siteProblem("site did not open (not an HTML page)");
-  const finalRejection = websiteRejection(home.url);
+  const finalRejection = websiteRejection(home.url, firm.name);
   if (finalRejection) return siteProblem(`website redirects to ${hostOf(home.url)}: ${finalRejection}`);
   if (new URL(home.url).origin !== new URL(root).origin) {
     const redirectBlock = await gate.block(home.url);
@@ -154,15 +170,16 @@ export async function qualifyFirm(firm: FirmToQualify, deps: QualifyDeps): Promi
   const prompt = buildQualifyPrompt(firm.name, shown);
   let answer: Record<string, unknown> | null = null;
   for (let attempt = 0; attempt <= JSON_RETRIES && !answer; attempt++) answer = parseObjectJson(await deps.ask(prompt));
-  if (!answer) return finish({ status: "review", reason: "the AI answer was not valid JSON", checks: null });
+  if (!answer) return siteProblem("the AI answer was not valid JSON", true);
 
   // Quotes are checked against the text the model was shown.
   const checked = checkFitAnswers(answer, shown);
   evidence.dropped = checked.dropped;
-  const quotes: [string, { value: unknown; quote: string; page_url: string } | null][] = [
+  const quotes: [string, SavedQuote | null][] = [
     ["stages", checked.stages], ["ai_focus", checked.aiFocus], ["b2b", checked.b2b],
     ["geo_scope", checked.geoScope], ["geo_note", checked.geoNote], ["apply_url", checked.applyUrl],
   ];
   for (const [field, q] of quotes) if (q) evidence.quotes[field] = { value: q.value, quote: q.quote, page_url: q.page_url };
+  if (checked.stages) evidence.quotes.stages.only = checked.stages.only;
   return finish(decideFit({ answers: checked, earlyDealCount: firm.early_deal_count, siteProblem: null }), fieldsFrom(checked));
 }

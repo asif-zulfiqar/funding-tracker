@@ -106,7 +106,7 @@ export function planDeals(rows: string[][]): DealsPlan {
     let website: string | null = null;
     const rawWebsite = cell("investor_website");
     if (rawWebsite) {
-      const result = seedWebsite(rawWebsite);
+      const result = seedWebsite(rawWebsite, name);
       if ("website" in result) website = result.website;
       else warn(line, DEAL_WARNINGS.website, `website "${rawWebsite}" not used: ${result.reason}; saved without it`);
     }

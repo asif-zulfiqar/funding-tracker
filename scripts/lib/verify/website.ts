@@ -3,6 +3,7 @@
 // accepted as a firm's website.
 
 import { isPlainObject } from "../collect/json.ts";
+import { normalizeName } from "../collect/names.ts";
 
 // Hosts (and their subdomains) that are never a firm's own website.
 const REJECTED_HOSTS = [
@@ -48,12 +49,19 @@ export function sameSite(a: string, b: string): boolean {
   return a === b || a.endsWith(`.${b}`) || b.endsWith(`.${a}`);
 }
 
-/** Why a URL cannot be a firm's own website, or null when it can. */
-export function websiteRejection(url: string | null): string | null {
+// Rejected hosts that are one firm's own website: allowed for that firm only. The host must
+// match exactly (without "www."), so news.ycombinator.com stays rejected.
+const OWN_HOSTS: Record<string, ReadonlySet<string>> = {
+  "ycombinator.com": new Set(["y combinator", "ycombinator", "y combinator yc"]),
+};
+
+/** Why a URL cannot be the website of the firm called firmName, or null when it can. */
+export function websiteRejection(url: string | null, firmName: string | null = null): string | null {
   if (!url) return "no website";
   const host = hostOf(url);
   if (!host) return "not a web address";
   if (/^\d+\.\d+\.\d+\.\d+$/.test(host) || !host.includes(".")) return "not a public website";
+  if (firmName && Object.hasOwn(OWN_HOSTS, host) && OWN_HOSTS[host].has(normalizeName(firmName))) return null;
   const rejected = REJECTED_HOSTS.find((h) => host === h || host.endsWith(`.${h}`));
   if (rejected) return `${rejected} is a directory, news or social site, not the firm's own website`;
   if (REJECTED_LABEL.test(host.replace(/\.[a-z]+$/, ""))) return `${host} looks like a news site or directory`;
@@ -88,12 +96,12 @@ export type WebsiteSearchResult = { website: string; source: string } | { websit
  * Picks the firm's website from the model's answer. Accepted only if it is not a rejected
  * host and the same search returned a page on that site.
  */
-export function pickWebsite(items: readonly unknown[], searchResultUrls: readonly string[]): WebsiteSearchResult {
+export function pickWebsite(items: readonly unknown[], searchResultUrls: readonly string[], firmName: string | null = null): WebsiteSearchResult {
   let lastReason = "the search did not find an official website";
   for (const item of items) {
     if (!isPlainObject(item) || typeof item.website !== "string") continue;
     const root = siteRoot(item.website);
-    const rejection = websiteRejection(root);
+    const rejection = websiteRejection(root, firmName);
     if (!root || rejection) {
       lastReason = `rejected ${item.website}: ${rejection ?? "not a web address"}`;
       continue;

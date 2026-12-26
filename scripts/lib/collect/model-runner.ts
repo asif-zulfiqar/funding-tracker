@@ -1,4 +1,4 @@
-// Calls Qwen with the zero-cost guards, shared by npm run collect and npm run verify:
+// Calls Qwen with the zero-cost guards, shared by npm run collect, verify and qualify:
 // - the first usable model in AI_MODELS; on AllocationQuota.FreeTierOnly the next one;
 // - --max-tokens per model across runs (model_usage table, plus data/collect-test-usage.json
 //   for --test runs); ModelsUsedUp when no model is left;
@@ -6,7 +6,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { askModel, type AiAnswer, type AiConfig } from "./ai.ts";
-import { isFreeTierOnly, resolveModel } from "./dashscope.ts";
+import { isFreeTierOnly, resolveModel, type RequestOptions } from "./dashscope.ts";
 import { loadModelUsage, saveModelUsage } from "./store.ts";
 import {
   combineUsage,
@@ -95,7 +95,8 @@ export class ModelRunner {
     return pickModel(this.config.models, this.usageOf, this.maxTokens) !== null;
   }
 
-  private async record(entry: string, tokens: number, searches: number, exhausted = false): Promise<void> {
+  /** Adds use to the running totals and saves them (model_usage, or the test file). */
+  async record(entry: string, tokens: number, searches: number, exhausted = false): Promise<void> {
     const key = resolveModel(entry).model;
     const store = this.writeDb ? this.dbUsage : this.fileUsage;
     const current = store.get(key) ?? emptyUsage();
@@ -106,12 +107,12 @@ export class ModelRunner {
   }
 
   /** One call on the first usable model. search=false sends no search at all. */
-  async call(prompt: string, search: boolean): Promise<{ answer: AiAnswer; model: string }> {
+  async call(prompt: string, search: boolean, options: RequestOptions = {}): Promise<{ answer: AiAnswer; model: string }> {
     for (;;) {
       const entry = pickModel(this.config.models, this.usageOf, this.maxTokens);
       if (!entry) throw new ModelsUsedUp();
       try {
-        const answer = await askModel(this.config, entry, prompt, search);
+        const answer = await askModel(this.config, entry, prompt, search, options);
         await this.record(entry, answer.tokens.total, answer.searches);
         this.totals.inputTokens += answer.tokens.input;
         this.totals.outputTokens += answer.tokens.output;

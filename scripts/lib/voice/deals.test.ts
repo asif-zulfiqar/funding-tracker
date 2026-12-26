@@ -27,7 +27,7 @@ test("planDeals: BOM, grouping by website host then name, types, nulls, warnings
   assert.deepEqual(p.investors.map((i) => [i.name, i.type, i.country, i.website]), [
     ["Alpha Ventures", "vc", "US", "https://www.alpha.example/"],
     ["Beta Capital", "vc", null, "https://beta.example/"],
-    ["Y Combinator", "other", "US", null],
+    ["Y Combinator", "other", "US", "https://ycombinator.com/"],
     ["Gamma Fund", "vc", "GB", null],
   ]);
   const alpha = p.investors[0];
@@ -42,10 +42,9 @@ test("planDeals: BOM, grouping by website host then name, types, nulls, warnings
     ["no startup name", 1],
     ["source_url missing or not a web address", 1],
   ]);
-  assert.deepEqual(p.warnings.map((w) => w.line), [5, 6, 7]);
+  assert.deepEqual(p.warnings.map((w) => w.line), [5, 7]);
   assert.match(p.warnings[0].message, /date "March 2026"/);
-  assert.match(p.warnings[1].message, /ycombinator\.com is a directory/);
-  assert.match(p.warnings[2].message, /linkedin\.com/);
+  assert.match(p.warnings[1].message, /linkedin\.com/);
   assert.throws(() => planDeals([["investor", "startup"]]), /missing column\(s\): investor_country/);
 });
 
@@ -84,7 +83,7 @@ test("splitDeals: website host first, then name; fills empty fields only; insert
     ["Y Combinator", "other", "unchecked", "unverified", "yes", "US"],
     ["Gamma Fund", "vc", "unchecked", "unverified", "yes", "GB"],
   ]);
-  assert.equal(split.inserts[0].website, null);
+  assert.equal(split.inserts[0].website, "https://ycombinator.com/");
   assert.equal(split.inserts[0].source_url, "https://news.example/c");
   assert.deepEqual(split.inserts[1].voice_evidence, [
     { kind: "deal", startup: "Talkbox", stage: "Series A", date: null, source_url: "https://news.example/d" },

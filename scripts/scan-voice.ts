@@ -98,7 +98,7 @@ async function main(): Promise<void> {
     for (const firm of site) {
       let line: string;
       try {
-        const scan = await scanFirm(firm.website, fetcher, list.startups);
+        const scan = await scanFirm(firm.website, fetcher, list.startups, undefined, firm.name);
         await saveScan(db, firm.id, scan);
         if (scan.found === "yes") {
           counts.yes++;

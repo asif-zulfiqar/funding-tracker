@@ -8,6 +8,7 @@ import {
   ENDPOINT_PATHS,
   parseResponseBody,
   resolveModel,
+  type RequestOptions,
   type SearchResult,
 } from "./dashscope.ts";
 import { checkBaseUrl } from "./guards.ts";
@@ -54,9 +55,15 @@ async function pace(): Promise<void> {
  * and enable_source; with search=false it sends no search at all (used to fix JSON format).
  * Throws DashScopeError on an API error.
  */
-export async function askModel(config: AiConfig, modelEntry: string, prompt: string, search: boolean): Promise<AiAnswer> {
+export async function askModel(
+  config: AiConfig,
+  modelEntry: string,
+  prompt: string,
+  search: boolean,
+  options: RequestOptions = {},
+): Promise<AiAnswer> {
   const { model, kind } = resolveModel(modelEntry);
-  const body = buildRequestBody(kind, model, prompt, search); // throws if it could be paid
+  const body = buildRequestBody(kind, model, prompt, search, options); // throws if it could be paid
   await pace();
   const response = await fetch(`${config.baseUrl}${ENDPOINT_PATHS[kind]}`, {
     method: "POST",

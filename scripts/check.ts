@@ -4,7 +4,7 @@
 // access with the publishable key is blocked.
 
 import { createClient } from "@supabase/supabase-js";
-import { TABLES } from "../shared/constants.ts";
+import { TABLES, type TableName } from "../shared/constants.ts";
 import { resolveModel } from "./lib/collect/dashscope.ts";
 import { checkBaseUrl, FREE_SEARCH_CUTOFF, isPastFreeCutoff } from "./lib/collect/guards.ts";
 import { DEFAULT_MAX_TOKENS } from "./lib/collect/usage.ts";
@@ -21,7 +21,7 @@ const REQUIRED = [
 const AI_VARS = ["AI_API_KEY", "AI_BASE_URL", "AI_MODELS"] as const;
 
 // Columns added by later migrations, to confirm those migrations were run.
-const COLUMN_CHECKS = [
+const COLUMN_CHECKS: readonly { table: TableName; columns: string; migration: string }[] = [
   { table: "investors", columns: "website, stages, focus, source_url, status", migration: "20261223000300" },
   { table: "model_usage", columns: "model, tokens_used, searches_used, exhausted_at", migration: "20261224000100" },
   {
@@ -35,7 +35,12 @@ const COLUMN_CHECKS = [
     columns: "early_startups, early_deal_count, last_early_deal, sector_note, geo_scope, geo_note, b2b, ai_focus, apply_url, fit_status, fit_reason, fit_evidence, fit_checked_at",
     migration: "20261225000100",
   },
-] as const;
+  {
+    table: "investors",
+    columns: "contact_names, verticals, check_size, leads_rounds, cold_investments, founder_notes, directory_source, directory_data",
+    migration: "20261226000100",
+  },
+];
 
 let failed = false;
 const ok = (msg: string) => console.log(`  OK    ${msg}`);

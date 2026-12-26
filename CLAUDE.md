@@ -26,6 +26,7 @@ runs `npm run auto`. Do not add other jobs, crons or workflows.
 - `npm run dev` / `npm run build` dashboard
 - `npm run lint` / `npm run typecheck` checks
 - `npm run check` checks `.env.local` and that every table can be reached
+- `npm run test:ai` one tiny call per model in AI_MODELS (search and thinking off): OK or FAILED with the reason; records tokens in `model_usage`; exit code 1 if any fails. A real API call: only when the owner asks
 - `npm test` unit tests in `scripts/` (Node's built-in test runner, `*.test.ts`)
 - `npm run collect -- --test` 4 sample tasks, prints results, writes nothing. Never run the full `npm run collect` unless the owner asks
 - `npm run collect` full collection to Supabase (`--max-searches N`, default 50; `--max-tokens N` per model, default 900000); resumes from `collect_tasks`. Filters: `--only vc_firms,angels` (task kinds) and `--countries PK,AE` (codes; leaves out global tasks)
@@ -37,8 +38,8 @@ runs `npm run auto`. Do not add other jobs, crons or workflows.
 - `npm run scan:voice` looks for Voice AI on VC firms' own websites, in code only (`--countries`, `--limit N`, `--concurrency N` default 8, max 10); resumes by itself
 - `npm run export:voice` writes `data/voice-vc-firms.csv`: VC firms with voice_ai 'yes'
 - `npm run import:early` imports `data/early-stage-investors.csv` (by header name; never "Fit for us"); `--dry-run` prints counts and touches nothing. Safe to run twice
-- `npm run qualify` decides fit_status for investors with early deals on their own websites (`--limit N`, `--max-tokens N`, `--countries`); resumes by itself
-- `npm run export:fit` writes `data/fit-investors.csv`: fit first, then review, never not_fit
+- `npm run qualify` decides fit_status for investors with early deals on their own websites (`--limit N`, `--max-tokens N`, `--countries`); resumes by itself. `--redecide` applies the rules to saved evidence (no web, no AI); `--recheck` reads checked investors again, oldest check first
+- `npm run export:fit` writes `data/fit-investors.csv`: fit first, then likely, then review, never not_fit
 - `npm run fix:websites` sets saved websites that `websiteRejection` refuses to null and resets their voice_checked_at (`--dry-run`)
 - `npm run auto` runs qualify, scan:voice, export:vc, export:voice, export:fit in order; stops at the first failure. With CI=true every step prints counts only
 
@@ -54,7 +55,7 @@ runs `npm run auto`. Do not add other jobs, crons or workflows.
 ## Verify (VC firm websites)
 
 - Code: `scripts/verify.ts`, `scripts/lib/verify/` (robots, site-rules, fetcher, pages, website, quotes, answers, verify-firm, store). Tests use a fake local server and a fake model only.
-- A missing website costs one free search; directories, news sites, social sites, Crunchbase and LinkedIn are never accepted as a firm's website (nor podcasts.apple.com, open.spotify.com, snapchat.com, carta.com, view.ceros.com, arkpes.com, netagesolutions.com, fiscloudservices.com: `websiteRejection` in `website.ts`), and the site must be among that search's results.
+- A missing website costs one free search; directories, news sites, social sites, Crunchbase and LinkedIn are never accepted as a firm's website (nor podcasts.apple.com, open.spotify.com, snapchat.com, carta.com, view.ceros.com, arkpes.com, netagesolutions.com, fiscloudservices.com: `websiteRejection` in `website.ts`; ycombinator.com only for Y Combinator itself, so pass the firm name), and the site must be among that search's results.
 - Qwen reads the fetched text with search off. Every answer needs a short quote and page URL; code drops any answer whose quote is not in that page's fetched text.
 - confirmed only if all four pass: the site opens, the name matches, a quote shows it invests in startups, a quote or address shows the country. Otherwise needs_review with a clear reason.
 
@@ -76,10 +77,11 @@ runs `npm run auto`. Do not add other jobs, crons or workflows.
 ## Qualify (`import:early`, `qualify`, `export:fit`)
 
 - Goal: investors who back AI startups at pre-seed or seed, invest in B2B, and are not limited to one state, country or region.
-- Code: `scripts/import-early.ts`, `scripts/qualify.ts`, `scripts/export-fit.ts`, `scripts/lib/qualify/` (early, pages, answers, decide, qualify-firm, store, export). Columns from migration `20261225000100`. Tests use made-up data, a fake local server and a fake model only.
+- Code: `scripts/import-early.ts`, `scripts/qualify.ts`, `scripts/export-fit.ts`, `scripts/lib/qualify/` (early, pages, answers, decide, qualify-firm, store, export). Columns from migrations `20261225000100` and `20261226000100` (fit_status likely, directory columns). Tests use made-up data, a fake local server and a fake model only.
 - import:early: match by website host, then normalized name. Type: Fund -> vc, Person -> angel, others -> other. Fill nulls only. Never import "Fit for us". "Stage (own website)", "Page checked" and "Note" have no column and are not imported.
 - qualify: investors with early_deal_count > 0 and fit_status 'unchecked', most deals first; people (angels) and investors without a website are skipped and counted. Same website rules as verify (`site-rules.ts`), at most 3 pages (home, thesis/about/FAQ, apply/pitch), at most 12,000 characters per investor. Qwen with search OFF answers stages, ai_focus, b2b, geo_scope, geo_note, apply_url, each with a quote and page_url; code drops any quote not in the text shown, or that does not support the value (consumer_only, limited and "only later stages" need an "only"-type word); apply_url must be a link on the pages read.
-- Code decides (`decide.ts`), never the AI. not_fit: a verified quote says consumer only, only Series A or later, or limited to one region. fit: none of those, pre-seed/seed shown by a quote or an early deal, ai_focus yes, b2b yes, geo_scope global or multi_region. Everything else: review with the missing points. "Not stated" is never yes. An unreadable site is review. Details fill nulls only; check_status is never changed.
+- Code decides (`decide.ts`), never the AI. Early stage and AI: a verified quote or early_deal_count > 0 (all our early deals are voice AI startups). B2B and geography: only a verified quote. not_fit: a verified quote says consumer only, only Series A or later, or limited to one region. fit: all four shown (geography global or multi_region). likely: early stage and AI shown, B2B and/or geography not stated (named in the reason). review: everything else. An unreadable site is likely at most, and the reason says so. "Not stated" is never yes. fit_evidence.checks keeps each point's value and source (website or deal). Details fill nulls only ("not_stated" counts as empty); check_status is never changed.
+- `--recheck` keeps an earlier good reading when a site does not open this time, but not when robots.txt or the terms now refuse. `enable_thinking: false` is sent for qualify and test:ai only (Qwen3.5 and later think by default).
 
 ## Weekly run (`npm run auto`, `.github/workflows/weekly.yml`)
 

@@ -34,17 +34,29 @@ export const SEARCH_OPTIONS = {
   enable_source: true,
 } as const;
 
+export interface RequestOptions {
+  /**
+   * true sends enable_thinking: false. Qwen3.5 and later (Qwen4 too) think by default, and
+   * thinking counts as output tokens. Docs: https://help.aliyun.com/en/model-studio/deep-thinking
+   * Used by npm run qualify and npm run test:ai only.
+   */
+  noThinking?: boolean;
+  maxOutputTokens?: number;
+}
+
 /** Request body. With search: enable_search + SEARCH_OPTIONS. Without: no search at all. */
 export function buildRequestBody(
   kind: EndpointKind,
   model: string,
   prompt: string,
   search: boolean,
+  options: RequestOptions = {},
 ): Record<string, unknown> {
   const content = kind === "multimodal" ? [{ text: prompt }] : prompt;
   const parameters: Record<string, unknown> = {
     incremental_output: true,
-    max_tokens: MAX_OUTPUT_TOKENS,
+    max_tokens: options.maxOutputTokens ?? MAX_OUTPUT_TOKENS,
+    ...(options.noThinking ? { enable_thinking: false } : {}),
     ...(kind === "text" ? { result_format: "message" } : {}),
     ...(search ? { enable_search: true, search_options: { ...SEARCH_OPTIONS } } : { enable_search: false }),
   };

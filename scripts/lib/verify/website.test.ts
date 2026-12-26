@@ -31,6 +31,20 @@ test("website rejection: a firm's own domain is accepted", () => {
   assert.equal(siteRoot("https://www.beco.vc/en/about?x=1"), "https://www.beco.vc/");
 });
 
+test("website rejection: ycombinator.com only for Y Combinator itself", () => {
+  for (const name of ["Y Combinator", "YCombinator", "Y Combinator, LLC", "Y Combinator (YC)"]) {
+    assert.equal(websiteRejection("https://www.ycombinator.com/", name), null, name);
+  }
+  for (const name of ["Fund Example", "Y Combinator Alumni Fund", "", null]) {
+    assert.match(websiteRejection("https://www.ycombinator.com/", name) ?? "", /directory/, String(name));
+  }
+  assert.notEqual(websiteRejection("https://news.ycombinator.com/", "Y Combinator"), null);
+  assert.notEqual(websiteRejection("https://www.linkedin.com/company/y-combinator", "Y Combinator"), null);
+  const results = ["https://www.ycombinator.com/about"];
+  assert.equal(pickWebsite([{ website: "https://www.ycombinator.com" }], results, "Y Combinator").website, "https://www.ycombinator.com/");
+  assert.equal(pickWebsite([{ website: "https://www.ycombinator.com" }], results, "Fund Example").website, null);
+});
+
 test("pickWebsite: the site must be among the same search's results and not a rejected host", () => {
   const results = ["https://www.crunchbase.com/organization/fund-a", "https://news.example.com/a", "https://www.funda.vc/about"];
   assert.deepEqual(pickWebsite([{ website: "https://funda.vc", source_url: "https://www.funda.vc/about" }], results), {

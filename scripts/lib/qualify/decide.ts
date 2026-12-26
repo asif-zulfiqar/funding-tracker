@@ -1,61 +1,153 @@
 // The fit decision, made in code from verified quotes and the early deals (never by the AI).
+// - Early stage: a website quote names pre-seed or seed, or there is an early deal.
+// - AI: a website quote, or an early deal (all our early deals are voice AI startups).
+// - B2B and geography: only a verified website quote.
+// Results:
 // - not_fit: a quote says consumer only, only Series A or later, or limited to one region.
-// - fit: none of those, pre-seed/seed shown by a quote or an early deal, AI focus yes, B2B yes,
-//   and geography global or multi-region.
+// - fit: early stage, AI, B2B and geography (global or several regions) all shown.
+// - likely: early stage and AI shown, but B2B and/or geography not stated, or website not read.
 // - review: everything else, with the missing points in the reason.
-// "Not stated" is never treated as yes.
+// Each point keeps where it came from (website or deal). "Not stated" is never treated as yes.
 
-import type { FitStatus } from "../../../shared/constants.ts";
+import { INVESTOR_STAGES, type FitStatus, type InvestorStage } from "../../../shared/constants.ts";
+import { isPlainObject } from "../collect/json.ts";
 import type { CheckedFit } from "./answers.ts";
 
 const EARLY = new Set(["pre_seed", "seed"]);
 
+/** Where a point came from; null when it is not stated. */
+export type PointSource = "website" | "deal" | null;
+export interface FitPoint<V extends string> {
+  value: V;
+  source: PointSource;
+}
+
 export interface FitChecks {
-  early_stage: "quote" | "early_deal" | "later_only" | "not_shown";
-  ai_focus: boolean;
-  b2b: "yes" | "consumer_only" | "not_stated";
-  geo_scope: "global" | "multi_region" | "limited" | "not_stated";
+  early_stage: FitPoint<"yes" | "later_only" | "not_stated">;
+  ai: FitPoint<"yes" | "not_stated">;
+  b2b: FitPoint<"yes" | "consumer_only" | "not_stated">;
+  geography: FitPoint<"global" | "multi_region" | "limited" | "not_stated">;
 }
 
 export interface FitDecision {
   status: Exclude<FitStatus, "unchecked">;
   reason: string;
-  checks: FitChecks | null;
+  checks: FitChecks;
 }
 
-const short = (quote: string) => (quote.length > 120 ? `${quote.slice(0, 117)}...` : quote);
+/** The answers the decision needs. */
+export type FitAnswers = Pick<CheckedFit, "stages" | "aiFocus" | "b2b" | "geoScope" | "geoNote">;
 
-/** siteProblem: why the website could not be read (then the answer is review). */
-export function decideFit(input: { answers: CheckedFit | null; earlyDealCount: number; siteProblem: string | null }): FitDecision {
-  if (input.siteProblem || !input.answers) {
-    return { status: "review", reason: `website could not be read: ${input.siteProblem ?? "no answer"}`, checks: null };
-  }
-  const a = input.answers;
-  const stagesEarly = a.stages?.value.some((s) => EARLY.has(s)) ?? false;
-  const laterOnly = !!a.stages && a.stages.only && !stagesEarly;
+const short = (quote: string) => (quote.length > 120 ? `${quote.slice(0, 117)}...` : quote);
+const onWebsite = <V extends string>(value: V | undefined): FitPoint<V | "not_stated"> =>
+  value === undefined ? { value: "not_stated", source: null } : { value, source: "website" };
+
+/** siteProblem: why the website could not be read (then the answers are not used). */
+export function decideFit(input: { answers: FitAnswers | null; earlyDealCount: number; siteProblem: string | null }): FitDecision {
+  const a = input.siteProblem ? null : input.answers;
+  const notRead = a ? null : `website not read: ${input.siteProblem ?? "no answer"}`;
+  const hasDeal = input.earlyDealCount > 0;
+  const stagesEarly = a?.stages?.value.some((s) => EARLY.has(s)) ?? false;
+  const laterOnly = !!a?.stages && a.stages.only && !stagesEarly;
+  const fromDeal = { value: "yes", source: "deal" } as const;
+  const notStated = { value: "not_stated", source: null } as const;
   const checks: FitChecks = {
-    early_stage: laterOnly ? "later_only" : stagesEarly ? "quote" : input.earlyDealCount > 0 ? "early_deal" : "not_shown",
-    ai_focus: a.aiFocus !== null,
-    b2b: a.b2b?.value ?? "not_stated",
-    geo_scope: a.geoScope?.value ?? "not_stated",
+    early_stage: laterOnly ? { value: "later_only", source: "website" }
+      : stagesEarly ? { value: "yes", source: "website" }
+      : hasDeal ? fromDeal : notStated,
+    ai: a?.aiFocus ? { value: "yes", source: "website" } : hasDeal ? fromDeal : notStated,
+    b2b: onWebsite(a?.b2b?.value),
+    geography: onWebsite(a?.geoScope?.value),
   };
 
   const notFit: string[] = [];
-  if (a.b2b?.value === "consumer_only") notFit.push(`consumer only ("${short(a.b2b.quote)}")`);
-  if (laterOnly && a.stages) notFit.push(`only Series A or later ("${short(a.stages.quote)}")`);
-  if (a.geoScope?.value === "limited") {
+  if (a?.b2b?.value === "consumer_only") notFit.push(`consumer only ("${short(a.b2b.quote)}")`);
+  if (laterOnly && a?.stages) notFit.push(`only Series A or later ("${short(a.stages.quote)}")`);
+  if (a?.geoScope?.value === "limited") {
     notFit.push(`limited to one region${a.geoNote ? `: ${a.geoNote.value}` : ""} ("${short(a.geoScope.quote)}")`);
   }
   if (notFit.length > 0) return { status: "not_fit", reason: `not fit: ${notFit.join("; ")}`, checks };
 
+  const shown: string[] = [];
   const missing: string[] = [];
-  if (checks.early_stage === "not_shown") missing.push("pre-seed or seed not shown (no quote, no early deal)");
-  if (!checks.ai_focus) missing.push("AI focus not stated");
-  if (checks.b2b !== "yes") missing.push("B2B not stated");
-  if (checks.geo_scope !== "global" && checks.geo_scope !== "multi_region") missing.push("geography not stated (global or several regions)");
-  if (missing.length > 0) return { status: "review", reason: `missing: ${missing.join("; ")}`, checks };
+  const from = (source: PointSource) => (source === "deal" ? `from ${input.earlyDealCount} early deal(s)` : "on its website");
+  if (checks.early_stage.value === "yes") shown.push(`pre-seed/seed ${from(checks.early_stage.source)}`);
+  else missing.push("pre-seed or seed not stated");
+  if (checks.ai.value === "yes") shown.push(`AI ${from(checks.ai.source)}`);
+  else missing.push("AI not stated");
+  const core = missing.length === 0;
+  if (checks.b2b.value === "yes") shown.push("B2B on its website");
+  else missing.push("B2B not stated");
+  if (checks.geography.value === "global") shown.push("global on its website");
+  else if (checks.geography.value === "multi_region") shown.push("several regions on its website");
+  else missing.push("geography not stated");
 
-  const stage = checks.early_stage === "quote" ? "pre-seed/seed on its website" : `pre-seed/seed from ${input.earlyDealCount} early deal(s)`;
-  const geo = checks.geo_scope === "global" ? "global" : "several regions";
-  return { status: "fit", reason: `fit: ${stage}; AI; B2B; ${geo}`, checks };
+  const status = missing.length === 0 ? "fit" : core ? "likely" : "review";
+  const parts = [...(status === "review" ? [] : shown), ...missing, ...(notRead ? [notRead] : [])];
+  return { status, reason: `${status}: ${parts.join("; ")}`, checks };
+}
+
+// --- Deciding again from saved evidence (npm run qualify -- --redecide) ---------
+
+const NOT_READ_PREFIX = /^website could not be read: /;
+
+/**
+ * Why the website was not read, from saved evidence; null when it was read. Evidence saved
+ * before site_problem existed has checks null in that case, and the problem is in the reason.
+ */
+export function savedSiteProblem(evidence: Record<string, unknown>, reason: string | null): string | null {
+  if (typeof evidence.site_problem === "string") return evidence.site_problem;
+  if (evidence.site_problem === null || isPlainObject(evidence.checks)) return null;
+  return reason?.replace(NOT_READ_PREFIX, "").trim() || "no answer";
+}
+
+/** The verified answers in saved evidence. Anything without a known value and a quote is left out. */
+export function savedAnswers(evidence: Record<string, unknown>): FitAnswers {
+  const quotes = isPlainObject(evidence.quotes) ? evidence.quotes : {};
+  const take = <V extends string>(field: string, allowed: readonly V[] | null) => {
+    const q = quotes[field];
+    if (!isPlainObject(q) || typeof q.quote !== "string" || !q.quote || typeof q.page_url !== "string") return null;
+    if (typeof q.value !== "string" || (allowed && !(allowed as readonly string[]).includes(q.value))) return null;
+    return { value: q.value as V, quote: q.quote, page_url: q.page_url };
+  };
+  const s = quotes.stages;
+  let stages: FitAnswers["stages"] = null;
+  if (isPlainObject(s) && Array.isArray(s.value) && typeof s.quote === "string" && s.quote && typeof s.page_url === "string") {
+    const value = s.value.filter((v): v is InvestorStage => (INVESTOR_STAGES as readonly unknown[]).includes(v));
+    // Older evidence did not keep "only"; its checks say "later_only" where it counted.
+    const oldLaterOnly = isPlainObject(evidence.checks) && evidence.checks.early_stage === "later_only";
+    if (value.length > 0) stages = { value, only: s.only === true || oldLaterOnly, quote: s.quote, page_url: s.page_url };
+  }
+  return {
+    stages,
+    aiFocus: take("ai_focus", ["yes"]),
+    b2b: take("b2b", ["yes", "consumer_only"]),
+    geoScope: take("geo_scope", ["global", "multi_region", "limited"]),
+    geoNote: take<string>("geo_note", null),
+  };
+}
+
+export interface Redecided {
+  status: FitDecision["status"];
+  reason: string;
+  evidence: Record<string, unknown>;
+}
+
+/** The rules applied again to saved evidence; null when there is no usable evidence. No web, no AI. */
+export function redecideFit(saved: { fit_evidence: unknown; fit_reason: string | null; early_deal_count: number | null }): Redecided | null {
+  if (!isPlainObject(saved.fit_evidence)) return null;
+  const old = saved.fit_evidence;
+  const siteProblem = savedSiteProblem(old, saved.fit_reason);
+  const earlyDealCount = saved.early_deal_count ?? 0;
+  const answers = savedAnswers(old);
+  const d = decideFit({ answers, earlyDealCount, siteProblem });
+  // Keep "only" with the stages quote, so the next --redecide does not need the old checks.
+  const quotes = isPlainObject(old.quotes) && answers.stages
+    ? { ...old.quotes, stages: { ...(old.quotes.stages as Record<string, unknown>), only: answers.stages.only } }
+    : old.quotes;
+  return {
+    status: d.status,
+    reason: d.reason,
+    evidence: { ...old, quotes, site_problem: siteProblem, early_deal_count: earlyDealCount, checks: d.checks },
+  };
 }

@@ -1,5 +1,5 @@
 // npm run export:fit
-// Writes data/fit-investors.csv: fit investors first, then review. not_fit is never exported.
+// Writes data/fit-investors.csv: fit investors first, then likely, then review. not_fit is never exported.
 // Reads the database only.
 
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -19,7 +19,7 @@ async function main(): Promise<void> {
   mkdirSync("data", { recursive: true });
   writeFileSync(FIT_EXPORT_FILE, toCsv(buildFitExportRows(rows)), "utf8");
   const by = (s: string) => rows.filter((r) => r.fit_status === s).length;
-  console.log(`Wrote ${rows.length} investor(s) to ${FIT_EXPORT_FILE}: fit ${by("fit")}, review ${by("review")}`);
+  console.log(`Wrote ${rows.length} investor(s) to ${FIT_EXPORT_FILE}: fit ${by("fit")}, likely ${by("likely")}, review ${by("review")}`);
 }
 
 main().catch((err: unknown) => {

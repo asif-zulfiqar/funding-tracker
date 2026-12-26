@@ -36,11 +36,11 @@ export interface ImportPlan {
 const REQUIRED_COLUMNS = ["name", "country", "source_url"] as const;
 
 /** The website cell as a site root, or the reason it cannot be used. */
-export function seedWebsite(raw: string): { website: string } | { reason: string } {
-  const cleaned = cleanWebsite(raw);
+export function seedWebsite(raw: string, firmName: string | null = null): { website: string } | { reason: string } {
+  const cleaned = cleanWebsite(raw, firmName);
   if (cleaned.ok) return { website: cleaned.website };
   const withScheme = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
-  return { reason: websiteRejection(withScheme) ?? "not a firm's own web address (an email, profile or social address?)" };
+  return { reason: websiteRejection(withScheme, firmName) ?? "not a firm's own web address (an email, profile or social address?)" };
 }
 
 /**
@@ -83,7 +83,7 @@ export function planImport(rows: string[][], existing: ReadonlyMap<string, Exist
     let website: string | null = null;
     const rawWebsite = websiteCol >= 0 ? (fields[websiteCol] ?? "").trim() : "";
     if (rawWebsite) {
-      const result = seedWebsite(rawWebsite);
+      const result = seedWebsite(rawWebsite, name);
       if ("website" in result) website = result.website;
       else plan.warnings.push({ line, message: `website "${rawWebsite}" not used: ${result.reason}; saved without it` });
     }

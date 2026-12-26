@@ -159,7 +159,7 @@ export async function verifyFirm(firm: FirmToCheck, deps: VerifyDeps): Promise<V
   let foundBySearch = false;
   if (firm.website) {
     const root = siteRoot(firm.website);
-    const rejection = websiteRejection(root);
+    const rejection = websiteRejection(root, firm.name);
     if (root && !rejection) website = root;
     else evidence.notes.push(`saved website ${firm.website} not used: ${rejection ?? "not a web address"}`);
   }
@@ -168,7 +168,7 @@ export async function verifyFirm(firm: FirmToCheck, deps: VerifyDeps): Promise<V
     const answer = await deps.ask(buildWebsitePrompt(firm.name, countryName(firm.country)), true);
     searches += answer.searches;
     const parsed = parseItemsJson(answer.text);
-    const pick: WebsiteSearchResult = parsed.ok ? pickWebsite(parsed.items, answer.sources) : { website: null, reason: `search answer was not valid JSON (${parsed.error})` };
+    const pick: WebsiteSearchResult = parsed.ok ? pickWebsite(parsed.items, answer.sources, firm.name) : { website: null, reason: `search answer was not valid JSON (${parsed.error})` };
     if (pick.website === null) return finish("needs_review", `official website not found (${pick.reason})`);
     website = pick.website;
     evidence.website_source = pick.source;
@@ -188,7 +188,7 @@ export async function verifyFirm(firm: FirmToCheck, deps: VerifyDeps): Promise<V
   evidence.pages.push({ kind: "home", url: home.url, status: home.status, used: false });
   if (!isOk(home)) return finish("needs_review", problemReason(home));
   if (!isHtml(home)) return finish("needs_review", "site did not open (not an HTML page)");
-  const finalRejection = websiteRejection(home.url);
+  const finalRejection = websiteRejection(home.url, firm.name);
   if (finalRejection) return finish("needs_review", `website redirects to ${hostOf(home.url)}: ${finalRejection}`);
   if (new URL(home.url).origin !== new URL(website).origin) {
     const redirectBlock = await robotsBlock(home.url);
