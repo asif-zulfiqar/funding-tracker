@@ -1,14 +1,14 @@
 @import "tailwindcss";
 
 :root {
-  --background: #f7f8f7;
+  --background: #ffffff;
   --surface: #ffffff;
-  --foreground: #17211d;
-  --muted: #5b6863;
-  --line: #dde3e0;
-  --accent: #0b6b50;
-  --on-accent: #ffffff;
-  --accent-soft: #e2f1eb;
+  --foreground: #0a0a0a;
+  --muted: #737373;
+  --line: #e5e5e5;
+  --accent: #171717;
+  --on-accent: #fafafa;
+  --accent-soft: #f5f5f5;
   --warn: #7d5200;
   --warn-soft: #fbf0d9;
   --bad: #a3271d;
@@ -18,14 +18,14 @@
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
-    --background: #0f1412;
-    --surface: #171e1b;
-    --foreground: #e8eeeb;
-    --muted: #9baaa4;
-    --line: #2b3632;
-    --accent: #5cc9a3;
-    --on-accent: #08251b;
-    --accent-soft: #173a2e;
+    --background: #0a0a0a;
+    --surface: #171717;
+    --foreground: #fafafa;
+    --muted: #a1a1a1;
+    --line: #2e2e2e;
+    --accent: #fafafa;
+    --on-accent: #171717;
+    --accent-soft: #262626;
     --warn: #edc169;
     --warn-soft: #3a2e14;
     --bad: #f29b92;
@@ -58,16 +58,22 @@ body {
 
 @layer components {
   .btn {
-    @apply inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-md border border-line bg-surface px-3 py-1.5 text-sm font-medium whitespace-nowrap hover:border-accent disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-md border border-line bg-surface px-3 py-1.5 text-sm font-medium whitespace-nowrap hover:bg-accent-soft disabled:cursor-not-allowed disabled:border-line disabled:bg-surface disabled:text-muted;
   }
   .btn-primary {
-    @apply border-accent bg-accent text-on-accent hover:opacity-90;
+    @apply border-accent bg-accent text-on-accent enabled:hover:bg-accent/90;
   }
   .field {
-    @apply w-full rounded-md border border-line bg-surface px-3 py-1.5 text-base font-normal md:text-sm;
+    @apply w-full rounded-md border border-line bg-surface px-3 py-1.5 text-base font-normal placeholder:text-muted hover:bg-accent-soft md:text-sm;
   }
   .link {
-    @apply text-accent underline underline-offset-2;
+    @apply text-foreground underline underline-offset-2;
+  }
+  /* Muted grey on the soft grey is 4.35:1 in light mode, under AA: use the foreground there. */
+  .on-soft,
+  .on-soft-hover:hover,
+  .field:hover {
+    --muted: var(--foreground);
   }
   :is(.btn, .field, .link, summary, a, button):focus-visible {
     outline: 2px solid var(--accent);

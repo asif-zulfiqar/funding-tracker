@@ -48,10 +48,10 @@ function Loading() {
     <div role="status" className="flex animate-pulse flex-col gap-4">
       <span className="sr-only">Loading investors…</span>
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        {[0, 1, 2, 3].map((i) => <div key={i} className="h-20 rounded-lg bg-surface" />)}
+        {[0, 1, 2, 3].map((i) => <div key={i} className="h-20 rounded-lg bg-accent-soft" />)}
       </div>
-      <div className="h-24 rounded-lg bg-surface" />
-      <div className="h-96 rounded-lg bg-surface" />
+      <div className="h-24 rounded-lg bg-accent-soft" />
+      <div className="h-96 rounded-lg bg-accent-soft" />
     </div>
   );
 }

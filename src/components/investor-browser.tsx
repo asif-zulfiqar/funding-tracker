@@ -76,7 +76,7 @@ export function InvestorBrowser({ counts, rows, matches, view: loaded, countries
           <ul aria-label="Applied filters" className="flex flex-wrap gap-2">
             {applied.map((chip) => (
               <li key={chip.text}>
-                <button type="button" onClick={() => go(chip.without)} className="cursor-pointer rounded-full bg-accent-soft px-3 py-1 text-sm text-accent hover:line-through" aria-label={`Remove filter ${chip.text}`}>
+                <button type="button" onClick={() => go(chip.without)} className="cursor-pointer rounded-full border border-accent bg-accent-soft px-3 py-1 text-sm hover:line-through" aria-label={`Remove filter ${chip.text}`}>
                   {chip.key === "country" ? `Country: ${countryNames[chip.text.slice(9)] ?? chip.text.slice(9)}` : chip.text} <span aria-hidden>×</span>
                 </button>
               </li>
@@ -122,7 +122,7 @@ export function InvestorBrowser({ counts, rows, matches, view: loaded, countries
 
 function Count({ label, value, href, strong = false }: { label: string; value: number; href: string; strong?: boolean }) {
   return (
-    <Link href={href} scroll={false} className={`rounded-lg border p-4 hover:border-accent ${strong ? "border-accent bg-accent-soft" : "border-line bg-surface"}`}>
+    <Link href={href} scroll={false} className={`on-soft-hover rounded-lg border p-4 hover:bg-accent-soft ${strong ? "on-soft border-accent bg-accent-soft" : "border-line bg-surface"}`}>
       <span className="block text-2xl font-semibold tabular-nums">{number(value)}</span>
       <span className="text-sm text-muted">{label}</span>
     </Link>

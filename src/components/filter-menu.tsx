@@ -43,7 +43,7 @@ export function FilterMenu({ label, options, selected, onChange }: { label: stri
 
   return (
     <details ref={ref} onToggle={place} className="relative">
-      <summary className={`btn list-none [&::-webkit-details-marker]:hidden ${selected.length > 0 ? "border-accent text-accent" : ""}`}>
+      <summary className={`btn list-none [&::-webkit-details-marker]:hidden ${selected.length > 0 ? "border-accent bg-accent-soft" : ""}`}>
         {label}{selected.length > 0 && ` (${selected.length})`} <span aria-hidden>▾</span>
       </summary>
       <div className={`fixed inset-x-4 bottom-4 z-20 flex max-h-72 flex-col overflow-y-auto rounded-md border border-line bg-surface p-2 shadow-lg md:absolute md:inset-x-auto md:bottom-auto md:mt-1 md:w-60 ${alignRight ? "md:right-0" : "md:left-0"}`}>

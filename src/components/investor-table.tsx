@@ -24,10 +24,10 @@ export function Value({ text }: { text: string | null }) {
 }
 
 const FIT_STYLE: Record<string, string> = {
-  fit: "bg-accent text-on-accent", likely: "bg-accent-soft text-accent", review: "bg-warn-soft text-warn", not_fit: "bg-bad-soft text-bad", unchecked: "border border-line text-muted",
+  fit: "border-accent bg-accent text-on-accent", likely: "border-accent bg-accent-soft", review: "border-line", not_fit: "border-line", unchecked: "border-line text-muted",
 };
 export function FitBadge({ status }: { status: string }) {
-  return <span className={`inline-block rounded px-2 py-0.5 text-xs font-medium whitespace-nowrap ${FIT_STYLE[status] ?? ""}`}>{label(status)}</span>;
+  return <span className={`inline-block rounded border px-2 py-0.5 text-xs font-medium whitespace-nowrap ${FIT_STYLE[status] ?? ""}`}>{label(status)}</span>;
 }
 
 function Startups({ row }: { row: InvestorRow }) {
@@ -74,7 +74,7 @@ export function InvestorTable({ rows, view, countryNames, onSort, onOpen }: Prop
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.id} onClick={() => onOpen(r.id)} className="cursor-pointer border-b border-line align-top last:border-0 hover:bg-accent-soft">
+              <tr key={r.id} onClick={() => onOpen(r.id)} className="on-soft-hover cursor-pointer border-b border-line align-top last:border-0 hover:bg-accent-soft">
                 <td className="max-w-60 px-3 py-2.5">
                   <button type="button" className="cursor-pointer text-left font-medium [overflow-wrap:anywhere] hover:underline">{r.name}</button>
                   {contacts(r)}

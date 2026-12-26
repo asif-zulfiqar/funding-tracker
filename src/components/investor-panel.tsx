@@ -72,13 +72,13 @@ export function InvestorPanel({ id, countryNames, onClose, onChanged }: Props) {
         </div>
 
         {problem && <p role="alert" className="text-bad">{problem}</p>}
-        {!details && !problem && <div role="status" className="h-64 animate-pulse rounded-lg bg-background"><span className="sr-only">Loading…</span></div>}
+        {!details && !problem && <div role="status" className="h-64 animate-pulse rounded-lg bg-accent-soft"><span className="sr-only">Loading…</span></div>}
 
         {details && r && (
           <>
             <RowLinks row={r} />
 
-            <div className="flex flex-col gap-2 rounded-lg bg-background p-4">
+            <div className="flex flex-col gap-2 rounded-lg border border-line p-4">
               <p className="flex flex-wrap items-center gap-2"><FitBadge status={r.fit_status} /><span className="text-muted">Check status: {label(r.check_status)}</span></p>
               {r.fit_reason && <p className="[overflow-wrap:anywhere]">{r.fit_reason}</p>}
               {details.fitCheckedAt && <p className="text-xs text-muted">Website last checked {details.fitCheckedAt.slice(0, 10)}{details.siteProblem && `: ${details.siteProblem}`}</p>}
@@ -86,7 +86,7 @@ export function InvestorPanel({ id, countryNames, onClose, onChanged }: Props) {
                 <button type="button" className="btn" disabled={enriching || details.noEnrich !== null} onClick={runEnrich}>{enriching ? "Reading the website…" : "Enrich with AI"}</button>
                 <p className="mt-1 text-xs text-muted">{details.noEnrich ?? "Reads at most 3 pages of its own website. Takes up to a few minutes."}</p>
               </div>
-              <div aria-live="polite">{note && <p className={note.ok ? "text-accent" : "text-bad"}>{note.message}</p>}</div>
+              <div aria-live="polite">{note && <p className={note.ok ? "text-foreground" : "text-bad"}>{note.message}</p>}</div>
             </div>
 
             <dl className="grid grid-cols-[9rem_1fr] gap-x-4 gap-y-2 [&_dd]:[overflow-wrap:anywhere] [&_dt]:text-muted">
