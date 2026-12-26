@@ -1,7 +1,7 @@
 // npm run fix:websites: saved websites that websiteRejection now refuses (directories, social
 // sites, podcasts, unrelated companies). Pure, so it can be tested.
 
-import { hostOf, websiteRejection } from "../verify/website.ts";
+import { hostOf, websiteRejection } from "../../../shared/lib/verify/website.ts";
 
 export interface SavedWebsite {
   id: string;

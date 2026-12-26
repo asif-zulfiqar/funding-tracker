@@ -4,7 +4,7 @@
 // A website is wrong when websiteRejection refuses it: directories, news and social sites,
 // podcasts.apple.com, open.spotify.com, carta.com, and the like. Nothing is fetched.
 
-import { loadLocalEnv, missingVars, redactSecrets } from "./lib/env.ts";
+import { loadLocalEnv, missingVars, redactSecrets } from "../shared/lib/env.ts";
 import { countByHost, planWebsiteFixes, type SavedWebsite } from "./lib/import/fix-websites.ts";
 import { createScriptClient } from "./lib/supabase.ts";
 

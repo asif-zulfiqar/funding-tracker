@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { buildRequestBody } from "./dashscope.ts";
-import { assertFreeRequest, checkBaseUrl, isPastFreeCutoff } from "./guards.ts";
+import { buildRequestBody } from "../../../shared/lib/collect/dashscope.ts";
+import { assertFreeRequest, checkBaseUrl, isPastFreeCutoff } from "../../../shared/lib/collect/guards.ts";
 import { buildFixPrompt, buildTaskPrompt } from "./prompts.ts";
 import { buildTasks, lookbackPeriod } from "./tasks.ts";
 

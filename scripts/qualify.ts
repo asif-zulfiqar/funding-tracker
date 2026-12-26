@@ -14,20 +14,20 @@
 // With CI=true only counts are printed, never names or data.
 
 import type { CountryCode } from "../shared/constants.ts";
-import { loadAiConfig, type AiConfig } from "./lib/collect/ai.ts";
-import { FREE_SEARCH_CUTOFF, isPastFreeCutoff } from "./lib/collect/guards.ts";
-import { ModelRunner, ModelsUsedUp } from "./lib/collect/model-runner.ts";
+import { loadAiConfig, type AiConfig } from "../shared/lib/collect/ai.ts";
+import { FREE_SEARCH_CUTOFF, isPastFreeCutoff } from "../shared/lib/collect/guards.ts";
+import { ModelRunner, ModelsUsedUp } from "../shared/lib/collect/model-runner.ts";
 import { parseCountries } from "./lib/collect/tasks.ts";
-import { averageTokens, DEFAULT_MAX_TOKENS } from "./lib/collect/usage.ts";
+import { averageTokens, DEFAULT_MAX_TOKENS } from "../shared/lib/collect/usage.ts";
 import { isCi } from "./lib/ci.ts";
-import { loadLocalEnv, missingVars, redactSecrets } from "./lib/env.ts";
-import { readClaims } from "./lib/directory/claims.ts";
-import { redecideFit } from "./lib/qualify/decide.ts";
-import { qualifyFirm } from "./lib/qualify/qualify-firm.ts";
-import { loadQualifyCandidates, loadRedecideRows, requireLikelyMigration, saveFit, saveRedecided } from "./lib/qualify/store.ts";
+import { loadLocalEnv, missingVars, redactSecrets } from "../shared/lib/env.ts";
+import { readClaims } from "../shared/lib/directory/claims.ts";
+import { redecideFit } from "../shared/lib/qualify/decide.ts";
+import { qualifyFirm } from "../shared/lib/qualify/qualify-firm.ts";
+import { loadQualifyCandidates, loadRedecideRows, requireLikelyMigration, saveFit, saveRedecided } from "../shared/lib/qualify/store.ts";
 import { createScriptClient } from "./lib/supabase.ts";
-import { createFetcher } from "./lib/verify/fetcher.ts";
-import { matchesCountries } from "./lib/verify/vc-firms.ts";
+import { createFetcher } from "../shared/lib/verify/fetcher.ts";
+import { matchesCountries } from "../shared/lib/verify/vc-firms.ts";
 
 const MAX_RETRIES = 2;
 const PROGRESS_EVERY = 25;

@@ -3,13 +3,13 @@
 // Prints OK or FAILED, the time, the tokens and the reason of a failure; never the key.
 // Tokens are added to model_usage. Exit code 1 if any model fails.
 
-import { askModel, loadAiConfig } from "./lib/collect/ai.ts";
-import { resolveModel } from "./lib/collect/dashscope.ts";
-import { FREE_SEARCH_CUTOFF, isPastFreeCutoff } from "./lib/collect/guards.ts";
-import { ModelRunner } from "./lib/collect/model-runner.ts";
+import { askModel, loadAiConfig } from "../shared/lib/collect/ai.ts";
+import { resolveModel } from "../shared/lib/collect/dashscope.ts";
+import { FREE_SEARCH_CUTOFF, isPastFreeCutoff } from "../shared/lib/collect/guards.ts";
+import { ModelRunner } from "../shared/lib/collect/model-runner.ts";
 import { TEST_PROMPT, testModel } from "./lib/collect/test-ai.ts";
-import { DEFAULT_MAX_TOKENS, modelBlockReason } from "./lib/collect/usage.ts";
-import { loadLocalEnv, missingVars, redactSecrets } from "./lib/env.ts";
+import { DEFAULT_MAX_TOKENS, modelBlockReason } from "../shared/lib/collect/usage.ts";
+import { loadLocalEnv, missingVars, redactSecrets } from "../shared/lib/env.ts";
 import { createScriptClient } from "./lib/supabase.ts";
 
 const MAX_OUTPUT = 16;

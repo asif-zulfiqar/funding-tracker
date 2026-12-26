@@ -11,14 +11,14 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { CountryCode } from "../shared/constants.ts";
-import { loadAiConfig, type AiConfig } from "./lib/collect/ai.ts";
-import { dedupeInvestors, dedupeResources, mergeStartupCandidates } from "./lib/collect/dedupe.ts";
-import { FREE_SEARCH_CUTOFF, isPastFreeCutoff } from "./lib/collect/guards.ts";
-import { isPlainObject, parseItemsJson } from "./lib/collect/json.ts";
-import { ModelRunner, ModelsUsedUp } from "./lib/collect/model-runner.ts";
+import { loadAiConfig, type AiConfig } from "../shared/lib/collect/ai.ts";
+import { dedupeInvestors, dedupeResources, mergeStartupCandidates } from "../shared/lib/collect/dedupe.ts";
+import { FREE_SEARCH_CUTOFF, isPastFreeCutoff } from "../shared/lib/collect/guards.ts";
+import { isPlainObject, parseItemsJson } from "../shared/lib/collect/json.ts";
+import { ModelRunner, ModelsUsedUp } from "../shared/lib/collect/model-runner.ts";
 import { estimateCost } from "./lib/collect/pricing.ts";
 import { buildFixPrompt, buildTaskPrompt } from "./lib/collect/prompts.ts";
-import { buildSourceSet } from "./lib/collect/sources.ts";
+import { buildSourceSet } from "../shared/lib/collect/sources.ts";
 import {
   emptySaveCounts,
   loadTasks,
@@ -41,7 +41,7 @@ import {
   type Task,
   type TaskKind,
 } from "./lib/collect/tasks.ts";
-import { DEFAULT_MAX_TOKENS, TEST_USAGE_FILE } from "./lib/collect/usage.ts";
+import { DEFAULT_MAX_TOKENS, TEST_USAGE_FILE } from "../shared/lib/collect/usage.ts";
 import {
   validateInvestor,
   validateResource,
@@ -51,8 +51,8 @@ import {
   type StartupCandidate,
   type Validation,
   type ValidationContext,
-} from "./lib/collect/validate.ts";
-import { loadLocalEnv, missingVars, redactSecrets } from "./lib/env.ts";
+} from "../shared/lib/collect/validate.ts";
+import { loadLocalEnv, missingVars, redactSecrets } from "../shared/lib/env.ts";
 import { createScriptClient } from "./lib/supabase.ts";
 
 const MAX_RETRIES = 2;

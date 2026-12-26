@@ -5,10 +5,10 @@
 // website (a saved value is never overwritten). Nothing is fetched and the AI is not called.
 
 import { existsSync, readFileSync } from "node:fs";
-import { parseCsv } from "./lib/csv.ts";
-import { loadLocalEnv, missingVars, redactSecrets } from "./lib/env.ts";
+import { parseCsv } from "../shared/lib/csv.ts";
+import { loadLocalEnv, missingVars, redactSecrets } from "../shared/lib/env.ts";
 import { createScriptClient } from "./lib/supabase.ts";
-import { planImport, type ExistingFirm } from "./lib/verify/vc-firms.ts";
+import { planImport, type ExistingFirm } from "../shared/lib/verify/vc-firms.ts";
 
 const SEED_FILE = "data/vc-seed.csv";
 const PAGE = 1000;

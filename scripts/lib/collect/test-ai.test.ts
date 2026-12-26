@@ -4,10 +4,10 @@ import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, before, test } from "node:test";
-import { askModel, type AiConfig } from "./ai.ts";
-import { DashScopeError } from "./dashscope.ts";
+import { askModel, type AiConfig } from "../../../shared/lib/collect/ai.ts";
+import { DashScopeError } from "../../../shared/lib/collect/dashscope.ts";
 import { explainAiError, TEST_PROMPT, testModel, type TestDeps } from "./test-ai.ts";
-import { averageTokens } from "./usage.ts";
+import { averageTokens } from "../../../shared/lib/collect/usage.ts";
 
 let server: Server;
 let config: AiConfig;

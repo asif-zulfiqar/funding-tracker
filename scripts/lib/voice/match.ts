@@ -7,8 +7,8 @@
 // - Link domains match by exact host or a subdomain of it (www.deepgram.com for deepgram.com).
 // - Phrases are case-insensitive and whole words: "invoice ai" is not "voice ai".
 
-import type { PageLink } from "../verify/html.ts";
-import type { WebsiteEvidence } from "./evidence.ts";
+import type { PageLink } from "../../../shared/lib/verify/html.ts";
+import type { WebsiteEvidence } from "../../../shared/lib/voice/evidence.ts";
 
 export const VOICE_STARTUPS_FILE = "data/voice-startups.csv";
 const SNIPPET_MAX = 200;

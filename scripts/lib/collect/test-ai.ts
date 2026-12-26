@@ -1,8 +1,8 @@
 // npm run test:ai: one tiny call per model, and a clear reason when it fails. The call and the
 // saving of token use are passed in, so tests use a fake server only.
 
-import type { AiAnswer } from "./ai.ts";
-import { DashScopeError, isFreeTierOnly } from "./dashscope.ts";
+import type { AiAnswer } from "../../../shared/lib/collect/ai.ts";
+import { DashScopeError, isFreeTierOnly } from "../../../shared/lib/collect/dashscope.ts";
 
 export const TEST_PROMPT = "Reply with OK";
 

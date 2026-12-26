@@ -10,10 +10,10 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import { COUNTRIES } from "../shared/constants.ts";
-import { parseCsv } from "./lib/csv.ts";
-import { loadLocalEnv, missingVars, redactSecrets } from "./lib/env.ts";
+import { parseCsv } from "../shared/lib/csv.ts";
+import { loadLocalEnv, missingVars, redactSecrets } from "../shared/lib/env.ts";
 import { createScriptClient } from "./lib/supabase.ts";
-import { DEAL_COLUMNS, DEAL_REJECTS, DEAL_WARNINGS, planDeals, splitDeals, VOICE_DEALS_FILE } from "./lib/voice/deals.ts";
+import { DEAL_COLUMNS, DEAL_REJECTS, DEAL_WARNINGS, planDeals, splitDeals, VOICE_DEALS_FILE } from "../shared/lib/voice/deals.ts";
 import { loadInvestorsForDeals } from "./lib/voice/store.ts";
 
 const BATCH = 500;

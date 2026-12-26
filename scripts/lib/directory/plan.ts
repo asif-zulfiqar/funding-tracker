@@ -3,11 +3,11 @@
 // silently. Missing stage, AI, B2B or geography is no reason to skip. Pure functions.
 
 import { INVESTOR_STAGES, type InvestorStage, type InvestorType } from "../../../shared/constants.ts";
-import { normalizeName } from "../collect/names.ts";
-import { cleanWebsite } from "../import/websites.ts";
-import { stagesIn, type DirectoryEntry, type DirectoryValues } from "./claims.ts";
+import { normalizeName } from "../../../shared/lib/collect/names.ts";
+import { cleanWebsite } from "../../../shared/lib/import/websites.ts";
+import { stagesIn, type DirectoryEntry, type DirectoryValues } from "../../../shared/lib/directory/claims.ts";
 import { canonical, isContactHeader, known, linkedinPersonKey, linkedinUrl, scrub } from "./clean.ts";
-import { countryToCode } from "./countries.ts";
+import { countryToCode } from "../../../shared/lib/directory/countries.ts";
 import { detectFormat, headerKey, headerName, parseMap, type FormatName, type MapField } from "./formats.ts";
 
 export const SKIPS = {

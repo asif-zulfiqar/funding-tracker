@@ -5,11 +5,11 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import type { CountryCode } from "../shared/constants.ts";
 import { parseCountries } from "./lib/collect/tasks.ts";
-import { toCsv } from "./lib/csv.ts";
-import { loadLocalEnv, missingVars, redactSecrets } from "./lib/env.ts";
+import { toCsv } from "../shared/lib/csv.ts";
+import { loadLocalEnv, missingVars, redactSecrets } from "../shared/lib/env.ts";
 import { createScriptClient } from "./lib/supabase.ts";
 import { loadVcFirms } from "./lib/verify/store.ts";
-import { buildExportRows, matchesCountries } from "./lib/verify/vc-firms.ts";
+import { buildExportRows, matchesCountries } from "../shared/lib/verify/vc-firms.ts";
 
 const OUT_FILE = "data/vc-firms.csv";
 

@@ -2,8 +2,8 @@
 // Writes data/voice-vc-firms.csv: VC firms with voice_ai "yes". Reads the database only.
 
 import { mkdirSync, writeFileSync } from "node:fs";
-import { toCsv } from "./lib/csv.ts";
-import { loadLocalEnv, missingVars, redactSecrets } from "./lib/env.ts";
+import { toCsv } from "../shared/lib/csv.ts";
+import { loadLocalEnv, missingVars, redactSecrets } from "../shared/lib/env.ts";
 import { createScriptClient } from "./lib/supabase.ts";
 import { buildVoiceExportRows, proofType, VOICE_EXPORT_FILE } from "./lib/voice/export.ts";
 import { loadVoiceFirms } from "./lib/voice/store.ts";

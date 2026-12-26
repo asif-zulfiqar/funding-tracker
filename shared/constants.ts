@@ -93,3 +93,6 @@ export const TABLES = [
   "model_usage",
 ] as const;
 export type TableName = (typeof TABLES)[number];
+
+/** Source names npm run import:all uses (investors.directory_source). Others are possible with import:directory. */
+export const KNOWN_SOURCES = ["Seed fund lists", "Active Pre-Seed", "No Warm Intro", "SaaS Angels"] as const;

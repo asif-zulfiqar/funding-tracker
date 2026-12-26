@@ -2,10 +2,10 @@
 // Known values are never overwritten: only nulls are filled; invests_in only grows.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { fillNulls } from "../collect/dedupe.ts";
+import { fillNulls } from "../../../shared/lib/collect/dedupe.ts";
 import { unionCodes } from "../collect/store.ts";
-import type { VcFirmRow } from "./vc-firms.ts";
-import type { FirmFields, VerifyResult } from "./verify-firm.ts";
+import type { VcFirmRow } from "../../../shared/lib/verify/vc-firms.ts";
+import type { FirmFields, VerifyResult } from "../../../shared/lib/verify/verify-firm.ts";
 
 const PAGE = 1000;
 

@@ -19,6 +19,7 @@ Collection, verify and the imports are run by hand. One weekly GitHub Actions jo
 | `src/lib` | Dashboard code, including Supabase clients |
 | `scripts` | Collection scripts, run with npm commands on your computer |
 | `shared` | Types and constants used by both (countries, stages, categories) |
+| `shared/lib` | Code used by both the scripts and the dashboard's server: AI calls and guards, website rules, qualify, investor list claims, CSV |
 | `supabase/migrations` | SQL files for the database |
 
 ## Setup
@@ -41,9 +42,9 @@ project and an Alibaba Cloud Model Studio API key.
    | `NEXT_PUBLIC_SUPABASE_URL` | Dashboard and scripts |
    | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Dashboard (starts with `sb_publishable_`) |
    | `SUPABASE_SECRET_KEY` | Scripts only (starts with `sb_secret_`). Never share it. |
-   | `AI_API_KEY` | Scripts only. Model Studio API key for the region of `AI_BASE_URL`. |
-   | `AI_BASE_URL` | Scripts only. Native DashScope API URL ending in `/api/v1`, e.g. `https://dashscope-intl.aliyuncs.com/api/v1` or `https://<WorkspaceId>.<region>.maas.aliyuncs.com/api/v1`. Not `/compatible-mode/v1`. |
-   | `AI_MODELS` | Scripts only. Comma-separated models that support `enable_search`, in order of use, e.g. `qwen4-max,qwen3.6-plus`. When one model's free quota or token limit is used up, the next is used. Add `@text` or `@multimodal` to a name to choose its endpoint by hand. |
+   | `AI_API_KEY` | Scripts and the dashboard's server, never the browser. Model Studio API key for the region of `AI_BASE_URL`. |
+   | `AI_BASE_URL` | Scripts and the dashboard's server. Native DashScope API URL ending in `/api/v1`, e.g. `https://dashscope-intl.aliyuncs.com/api/v1` or `https://<WorkspaceId>.<region>.maas.aliyuncs.com/api/v1`. Not `/compatible-mode/v1`. |
+   | `AI_MODELS` | Scripts and the dashboard's server. Comma-separated models that support `enable_search`, in order of use, e.g. `qwen4-max,qwen3.6-plus`. When one model's free quota or token limit is used up, the next is used. Add `@text` or `@multimodal` to a name to choose its endpoint by hand. |
 
    Keys only work in the region they were made in. Check the model list in the
    [web search docs](https://help.aliyun.com/en/model-studio/web-search). In Model Studio, turn on
@@ -77,7 +78,7 @@ project and an Alibaba Cloud Model Studio API key.
    npm run dev
    ```
 
-   Open http://localhost:3000.
+   Open http://localhost:3000 and log in (see [Add a user by hand](#add-a-user-by-hand)).
 
 ## Run the migrations
 
@@ -95,7 +96,9 @@ The SQL files in `supabase/migrations` must be run in name order, once each.
 8. Open a new query, paste `supabase/migrations/20261225000100_investor_fit.sql` and click **Run**.
 9. Open a new query, paste `supabase/migrations/20261226000100_investor_likely_directories.sql`
    and click **Run**.
-10. Run `npm run check`. Every line should show `OK`.
+10. Open a new query, paste `supabase/migrations/20261227000100_investor_search_view.sql` and
+    click **Run**.
+11. Run `npm run check`. Every line should show `OK`.
 
 The first file creates the tables. The second turns on row level security: logged-in users can
 read and edit every table, and anonymous visitors get nothing. The third adds investor details
@@ -108,6 +111,7 @@ early-stage and fit columns (`early_deal_count`, `geo_scope`, `b2b`, `ai_focus`,
 `fit_status` and others). The eighth allows `fit_status` = `likely` and adds columns for details
 from investor directories (`contact_names`, `verticals`, `check_size`, `leads_rounds`,
 `cold_investments`, `founder_notes`, `directory_source`, `directory_data`). All use the same access rules.
+The ninth adds the view `investor_search`, which the dashboard reads: logged-in users only.
 
 ## Collect data
 
@@ -426,8 +430,9 @@ npm run qualify -- --recheck --limit 20       # read again investors already che
 - The same website rules as `verify`: robots.txt first, the terms page if linked (a ban on
   automated access means nothing is used), then at most 3 pages: home, one thesis / about / FAQ
   page and one apply / pitch page. At most 12,000 characters of text per investor.
-- Qwen reads the text with search **off** and answers stages, AI focus, B2B, geography and the
-  apply link, each with an exact quote. Code checks every quote against the page and drops what
+- Qwen reads the text with search **off** and answers, in one call, stages, AI focus, B2B,
+  geography, the apply link, check size, whether it leads rounds, and verticals, each with an exact quote.
+  Check size, leading and verticals only fill empty fields; they never change the decision. Code checks every quote against the page and drops what
   fails. Text on the page is treated as data, never as instructions.
 - **Code decides, not the AI:**
   - **not_fit**: a quote says consumer only, only Series A or later, or limited to one region; or the
@@ -501,12 +506,33 @@ are never uploaded as artifacts. Run `npm run export:fit` (or the other exports)
 computer to get the files. From 9 January 2027 `qualify` refuses to run, so the weekly run stops
 at its first step.
 
+## Dashboard
+
+One page behind a login.
+
+- **Our requirements** (on by default) shows investors with an early-stage sign and AI shown, not
+  consumer only, not limited to one region, and not marked not_fit. **All investors** clears every filter.
+- "Not stated" means no source says it. It is never shown as "No".
+- Geography comes from `qualify` only. An investor whose list names a single region shows "Not stated"
+  until `npm run qualify` (or **Enrich with AI**) has decided it.
+- Filters, sorting and the page number are in the URL, so a view can be bookmarked.
+- **Export CSV** downloads every row that matches the filters.
+- Click a row for all details, the reason, the sources and the quotes with their page links.
+- **Ask with AI** turns a question (at most 300 characters) into the same filters. Only the question and
+  the list of allowed filters are sent. Code checks every value and says what could not be used.
+- **Enrich with AI** (in the side panel) runs `qualify` for that one investor, with the same website rules.
+  It fills empty fields only. Angels and investors without a website cannot be enriched.
+- Both AI features use the free quota in `AI_MODELS`, record tokens in `model_usage`, stop at 900,000 tokens
+  per model, and are turned off from 9 January 2027 (UTC+8). The rest of the page keeps working.
+
 ## Turn off public sign-ups
 
 Only people you add by hand should be able to log in.
 
 1. In Supabase, open **Authentication > Sign In / Providers**.
-2. Turn off **Allow new users to sign up** and save.
+2. Turn off **Allow new users to sign up**, leave **Allow anonymous sign-ins** off, and save.
+
+Do this before you deploy: every logged-in user can read and edit all data.
 
 ## Add a user by hand
 
@@ -514,17 +540,26 @@ Only people you add by hand should be able to log in.
 2. Click **Add user > Create new user**.
 3. Enter the email and a strong password, tick **Auto Confirm User**, and click **Create user**.
 
-That user can log in to the dashboard once the login page exists.
+That user can now log in at `/login`. There is no sign-up page.
 
 ## Deploy to Vercel
 
-Import the repo in Vercel and add only these environment variables:
+1. In Vercel, click **Add New > Project** and import the repo. Keep the Next.js defaults.
+2. Under **Environment Variables**, add these, with the same values as in `.env.local`:
 
-- `NEXT_PUBLIC_SUPABASE_URL`
-- `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
+   | Variable | Needed for |
+   | --- | --- |
+   | `NEXT_PUBLIC_SUPABASE_URL` | The dashboard |
+   | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | The dashboard |
+   | `AI_API_KEY` | AI search and Enrich (mark it **Sensitive**) |
+   | `AI_BASE_URL` | AI search and Enrich |
+   | `AI_MODELS` | AI search and Enrich |
 
-Do **not** add `SUPABASE_SECRET_KEY` or any `AI_` variable to Vercel. They are used only by the
-scripts on your computer.
+3. Click **Deploy**, open the address and log in.
+
+Do **not** add `SUPABASE_SECRET_KEY` to Vercel: the dashboard never uses it. Never give an `AI_`
+variable the `NEXT_PUBLIC_` prefix: it would be sent to browsers. Without the `AI_` variables the
+dashboard works, and the two AI features say that AI is not set up. After changing a variable, redeploy.
 
 ## Commands
 
@@ -534,7 +569,7 @@ scripts on your computer.
 | `npm run build` | Builds the dashboard |
 | `npm run lint` | Runs ESLint |
 | `npm run typecheck` | Runs the TypeScript compiler |
-| `npm test` | Runs the unit tests in `scripts/` with Node's built-in test runner |
+| `npm test` | Runs the unit tests in `scripts/`, `shared/` and `src/` with Node's built-in test runner |
 | `npm run check` | Checks `.env.local` and the database |
 | `npm run test:ai` | One tiny call to every model in `AI_MODELS`: OK or FAILED with the reason |
 | `npm run collect -- --test` | Runs 4 sample tasks and prints the results. Writes nothing to the database. |

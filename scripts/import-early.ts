@@ -9,10 +9,10 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import { COUNTRIES } from "../shared/constants.ts";
-import { parseCsv } from "./lib/csv.ts";
-import { loadLocalEnv, missingVars, redactSecrets } from "./lib/env.ts";
-import { EARLY_FILE, EARLY_REJECTS, EARLY_WARNINGS, planEarly, splitEarly } from "./lib/qualify/early.ts";
-import { loadInvestorsForEarly } from "./lib/qualify/store.ts";
+import { parseCsv } from "../shared/lib/csv.ts";
+import { loadLocalEnv, missingVars, redactSecrets } from "../shared/lib/env.ts";
+import { EARLY_FILE, EARLY_REJECTS, EARLY_WARNINGS, planEarly, splitEarly } from "../shared/lib/qualify/early.ts";
+import { loadInvestorsForEarly } from "../shared/lib/qualify/store.ts";
 import { createScriptClient } from "./lib/supabase.ts";
 
 const BATCH = 500;

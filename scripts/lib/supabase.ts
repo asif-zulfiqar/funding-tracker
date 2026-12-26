@@ -2,7 +2,7 @@
 // bypasses row level security. Never import this file from src/ or shared/.
 
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { requireEnv } from "./env.ts";
+import { requireEnv } from "../../shared/lib/env.ts";
 
 /** Call loadLocalEnv() first. */
 export function createScriptClient(): SupabaseClient {

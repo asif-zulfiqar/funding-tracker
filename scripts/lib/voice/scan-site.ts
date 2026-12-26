@@ -7,13 +7,13 @@
 // One fetcher per site: one request at a time, at least 2 s apart. Different sites may run in
 // parallel; a host gate keeps 2 s between requests to the same host even across fetchers.
 
-import type { Fetcher } from "../verify/fetcher.ts";
-import { extractLinks, htmlToText } from "../verify/html.ts";
-import { findPages, termsForbidAutomation } from "../verify/pages.ts";
-import { createRobotsGate, isHtml, isOk, MIN_READABLE_TEXT, problemReason } from "../verify/site-rules.ts";
-import { hostOf, siteRoot, websiteRejection } from "../verify/website.ts";
+import type { Fetcher } from "../../../shared/lib/verify/fetcher.ts";
+import { extractLinks, htmlToText } from "../../../shared/lib/verify/html.ts";
+import { findPages, termsForbidAutomation } from "../../../shared/lib/verify/pages.ts";
+import { createRobotsGate, isHtml, isOk, MIN_READABLE_TEXT, problemReason } from "../../../shared/lib/verify/site-rules.ts";
+import { hostOf, siteRoot, websiteRejection } from "../../../shared/lib/verify/website.ts";
 import { findVoiceMatches, type ScannedPage, type VoiceStartup } from "./match.ts";
-import type { ScanNote, WebsiteEvidence } from "./evidence.ts";
+import type { ScanNote, WebsiteEvidence } from "../../../shared/lib/voice/evidence.ts";
 
 export type SiteRead =
   | { ok: true; pages: ScannedPage[]; notes: string[] }

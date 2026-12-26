@@ -5,10 +5,10 @@
 
 import { createClient } from "@supabase/supabase-js";
 import { TABLES, type TableName } from "../shared/constants.ts";
-import { resolveModel } from "./lib/collect/dashscope.ts";
-import { checkBaseUrl, FREE_SEARCH_CUTOFF, isPastFreeCutoff } from "./lib/collect/guards.ts";
-import { DEFAULT_MAX_TOKENS } from "./lib/collect/usage.ts";
-import { loadLocalEnv, missingVars } from "./lib/env.ts";
+import { resolveModel } from "../shared/lib/collect/dashscope.ts";
+import { checkBaseUrl, FREE_SEARCH_CUTOFF, isPastFreeCutoff } from "../shared/lib/collect/guards.ts";
+import { DEFAULT_MAX_TOKENS } from "../shared/lib/collect/usage.ts";
+import { loadLocalEnv, missingVars } from "../shared/lib/env.ts";
 import { createScriptClient } from "./lib/supabase.ts";
 
 const REQUIRED = [
@@ -126,6 +126,14 @@ for (const table of TABLES) {
   } else {
     ok(`${table} returns no rows`);
   }
+}
+
+{
+  // The dashboard's view is for logged-in users only, so "permission denied" also shows it exists.
+  const { error } = await anon.from("investor_search").select("id").limit(1);
+  if (error?.code === "42501") ok("investor_search (dashboard view) exists and is blocked");
+  else if (error) fail(`investor_search: ${error.message || error.code}. Run migration 20261227000100.`);
+  else fail("investor_search is readable without a login; run migration 20261227000100 again");
 }
 
 console.log(failed ? "\nCheck failed.\n" : "\nAll checks passed.\n");

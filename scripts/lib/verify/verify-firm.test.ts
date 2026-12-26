@@ -5,9 +5,9 @@ import assert from "node:assert/strict";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, before, test } from "node:test";
-import { createFetcher, PRODUCT_TOKEN } from "./fetcher.ts";
+import { createFetcher, PRODUCT_TOKEN } from "../../../shared/lib/verify/fetcher.ts";
 import { buildCheckPatch } from "./store.ts";
-import { verifyFirm, type AskResult, type FirmToCheck, type VerifyDeps } from "./verify-firm.ts";
+import { verifyFirm, type AskResult, type FirmToCheck, type VerifyDeps } from "../../../shared/lib/verify/verify-firm.ts";
 
 // --- Fake web server: one server, several fake sites chosen by the x-test-host header ---------
 

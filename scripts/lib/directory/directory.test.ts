@@ -7,15 +7,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { parseCsvRows, toCsv } from "../csv.ts";
-import { readClaims, stagesIn } from "./claims.ts";
+import { parseCsvRows, toCsv } from "../../../shared/lib/csv.ts";
+import { readClaims, stagesIn } from "../../../shared/lib/directory/claims.ts";
 import { canonical, isContactHeader, linkedinUrl, scrub } from "./clean.ts";
-import { countryToCode } from "./countries.ts";
+import { countryToCode } from "../../../shared/lib/directory/countries.ts";
 import { detectFormat, parseMap } from "./formats.ts";
-import { readGeography } from "./geography.ts";
+import { readGeography } from "../../../shared/lib/directory/geography.ts";
 import { splitDirectory, updateBatches, type DirSplit, type SavedInvestor } from "./match.ts";
 import { fundName, planDirectory, SKIPS, WARNINGS } from "./plan.ts";
-import { ALL_EXPORT_HEADER, buildAllExportRows, buildStats, type ReportRow } from "./report.ts";
+import { ALL_EXPORT_HEADER, buildAllExportRows, buildStats, type ReportRow } from "../../../shared/lib/directory/report.ts";
 import { saveSplit } from "./store.ts";
 
 const A = [

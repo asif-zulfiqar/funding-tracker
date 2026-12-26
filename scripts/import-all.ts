@@ -8,7 +8,7 @@ import { existsSync } from "node:fs";
 import { KNOWN_FILES } from "./lib/directory/formats.ts";
 import { bump } from "./lib/directory/plan.ts";
 import { importFile, printCounts, type FileResult } from "./lib/directory/run.ts";
-import { loadLocalEnv, missingVars, redactSecrets } from "./lib/env.ts";
+import { loadLocalEnv, missingVars, redactSecrets } from "../shared/lib/env.ts";
 import { createScriptClient } from "./lib/supabase.ts";
 
 const errorText = (err: unknown) => redactSecrets(err instanceof Error ? err.message : String(err));

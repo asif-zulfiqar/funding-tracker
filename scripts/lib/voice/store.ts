@@ -3,8 +3,8 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { CheckStatus, VoiceAi } from "../../../shared/constants.ts";
-import type { SavedInvestor } from "./deals.ts";
-import { mergeEvidence, mergeStartups, nextVoiceAi } from "./evidence.ts";
+import type { SavedInvestor } from "../../../shared/lib/voice/deals.ts";
+import { mergeEvidence, mergeStartups, nextVoiceAi } from "../../../shared/lib/voice/evidence.ts";
 import type { FirmScan } from "./scan-site.ts";
 
 const PAGE = 1000;

@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buildFitExportRows, FIT_EXPORT_HEADER, fitProofLinks } from "./export.ts";
-import type { FitRow } from "./store.ts";
+import type { FitRow } from "../../../shared/lib/qualify/store.ts";
 
 const row = (name: string, status: FitRow["fit_status"], deals: number, over: Partial<FitRow> = {}): FitRow => ({
   name, type: "vc", country: "US", website: `https://${name.toLowerCase()}.example/`, apply_url: null, stages: ["seed"],

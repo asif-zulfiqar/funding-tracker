@@ -2,8 +2,8 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parseCsv } from "../csv.ts";
-import { hostOf } from "../verify/website.ts";
+import { parseCsv } from "../../../shared/lib/csv.ts";
+import { hostOf } from "../../../shared/lib/verify/website.ts";
 import {
   findSecColumns,
   monthsEarlier,

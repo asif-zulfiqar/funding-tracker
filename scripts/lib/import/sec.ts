@@ -4,8 +4,8 @@
 // CRD number are read: no phone numbers, street addresses or people's names.
 
 import { COUNTRIES, type CountryCode } from "../../../shared/constants.ts";
-import { normalizeName } from "../collect/names.ts";
-import { cleanWebsite } from "./websites.ts";
+import { normalizeName } from "../../../shared/lib/collect/names.ts";
+import { cleanWebsite } from "../../../shared/lib/import/websites.ts";
 
 export const SEC_FILE_NAME = "sec-exempt-advisers.csv";
 export const SEC_ENCODING = "windows-1252";

@@ -3,9 +3,9 @@
 // and how many have a website, stage, AI, B2B, geography and check size. Reads only; counts
 // only, never names.
 
-import { buildStats, REPORT_COLUMNS, type ReportRow } from "./lib/directory/report.ts";
+import { buildStats, REPORT_COLUMNS, type ReportRow } from "../shared/lib/directory/report.ts";
 import { loadAllInvestors } from "./lib/directory/store.ts";
-import { loadLocalEnv, missingVars, redactSecrets } from "./lib/env.ts";
+import { loadLocalEnv, missingVars, redactSecrets } from "../shared/lib/env.ts";
 import { createScriptClient } from "./lib/supabase.ts";
 
 async function main(): Promise<void> {

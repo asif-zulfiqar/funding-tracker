@@ -3,10 +3,10 @@
 // Reads the database only.
 
 import { mkdirSync, writeFileSync } from "node:fs";
-import { toCsv } from "./lib/csv.ts";
-import { loadLocalEnv, missingVars, redactSecrets } from "./lib/env.ts";
+import { toCsv } from "../shared/lib/csv.ts";
+import { loadLocalEnv, missingVars, redactSecrets } from "../shared/lib/env.ts";
 import { buildFitExportRows, FIT_EXPORT_FILE } from "./lib/qualify/export.ts";
-import { loadFitInvestors } from "./lib/qualify/store.ts";
+import { loadFitInvestors } from "../shared/lib/qualify/store.ts";
 import { createScriptClient } from "./lib/supabase.ts";
 
 async function main(): Promise<void> {

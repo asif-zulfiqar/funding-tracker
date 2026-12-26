@@ -9,8 +9,8 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { COUNTRIES } from "../shared/constants.ts";
-import { parseCsv } from "./lib/csv.ts";
-import { loadLocalEnv, missingVars, redactSecrets } from "./lib/env.ts";
+import { parseCsv } from "../shared/lib/csv.ts";
+import { loadLocalEnv, missingVars, redactSecrets } from "../shared/lib/env.ts";
 import {
   planSecImport,
   REJECT_REASONS,
@@ -21,7 +21,7 @@ import {
   type ExistingInvestor,
 } from "./lib/import/sec.ts";
 import { createScriptClient } from "./lib/supabase.ts";
-import { hostOf } from "./lib/verify/website.ts";
+import { hostOf } from "../shared/lib/verify/website.ts";
 
 const DATA_DIR = "data";
 const BATCH = 500;

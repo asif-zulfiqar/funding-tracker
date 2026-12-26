@@ -1,6 +1,7 @@
 // Refreshes the user's Supabase session on each request and writes the new
 // cookies to the response. Called from src/proxy.ts.
-// It does not redirect anyone yet: login and page protection come with the dashboard.
+// Without a login every page but /login redirects there. This is the first check only: the
+// server checks again wherever data is read (src/lib/auth.ts), and row level security after that.
 
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
@@ -28,7 +29,15 @@ export async function updateSession(request: NextRequest) {
   });
 
   // Keep this call directly after creating the client: it refreshes an expired token.
-  await supabase.auth.getClaims();
-
+  const { data } = await supabase.auth.getClaims();
+  const loggedIn = Boolean(data?.claims);
+  const onLogin = request.nextUrl.pathname === "/login";
+  if (loggedIn === onLogin) {
+    const redirect = NextResponse.redirect(new URL(loggedIn ? "/" : "/login", request.url));
+    // Keep refreshed or cleared session cookies, and the headers that stop caching.
+    response.cookies.getAll().forEach((cookie) => redirect.cookies.set(cookie));
+    redirect.headers.set("Cache-Control", "private, no-store");
+    return redirect;
+  }
   return response;
 }

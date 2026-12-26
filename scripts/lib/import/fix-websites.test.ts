@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { websiteRejection } from "../verify/website.ts";
+import { websiteRejection } from "../../../shared/lib/verify/website.ts";
 import { countByHost, planWebsiteFixes } from "./fix-websites.ts";
 
 test("websiteRejection refuses podcasts, Spotify, Snapchat, Carta, Ceros and the unrelated companies", () => {

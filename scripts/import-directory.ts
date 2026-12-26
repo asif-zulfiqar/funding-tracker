@@ -9,10 +9,10 @@
 // from the web, no AI call. Safe to run twice.
 
 import { existsSync, readFileSync } from "node:fs";
-import { parseCsvRows } from "./lib/csv.ts";
+import { parseCsvRows } from "../shared/lib/csv.ts";
 import { detectFormat, headerName, MAP_FIELDS } from "./lib/directory/formats.ts";
 import { importFile } from "./lib/directory/run.ts";
-import { loadLocalEnv, missingVars, redactSecrets } from "./lib/env.ts";
+import { loadLocalEnv, missingVars, redactSecrets } from "../shared/lib/env.ts";
 import { createScriptClient } from "./lib/supabase.ts";
 
 function parseArgs(argv: string[]) {

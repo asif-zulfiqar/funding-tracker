@@ -12,17 +12,17 @@
 // check_status "unchecked" are taken. Never opens LinkedIn, Crunchbase or news sites.
 
 import type { CountryCode } from "../shared/constants.ts";
-import { loadAiConfig, type AiConfig } from "./lib/collect/ai.ts";
-import { FREE_SEARCH_CUTOFF, isPastFreeCutoff } from "./lib/collect/guards.ts";
-import { ModelRunner, ModelsUsedUp } from "./lib/collect/model-runner.ts";
+import { loadAiConfig, type AiConfig } from "../shared/lib/collect/ai.ts";
+import { FREE_SEARCH_CUTOFF, isPastFreeCutoff } from "../shared/lib/collect/guards.ts";
+import { ModelRunner, ModelsUsedUp } from "../shared/lib/collect/model-runner.ts";
 import { parseCountries } from "./lib/collect/tasks.ts";
-import { DEFAULT_MAX_TOKENS } from "./lib/collect/usage.ts";
-import { loadLocalEnv, missingVars, redactSecrets } from "./lib/env.ts";
+import { DEFAULT_MAX_TOKENS } from "../shared/lib/collect/usage.ts";
+import { loadLocalEnv, missingVars, redactSecrets } from "../shared/lib/env.ts";
 import { createScriptClient } from "./lib/supabase.ts";
-import { createFetcher } from "./lib/verify/fetcher.ts";
+import { createFetcher } from "../shared/lib/verify/fetcher.ts";
 import { loadUncheckedFirms, saveCheck } from "./lib/verify/store.ts";
-import { matchesCountries } from "./lib/verify/vc-firms.ts";
-import { verifyFirm, type AskResult } from "./lib/verify/verify-firm.ts";
+import { matchesCountries } from "../shared/lib/verify/vc-firms.ts";
+import { verifyFirm, type AskResult } from "../shared/lib/verify/verify-firm.ts";
 
 const MAX_RETRIES = 2;
 const DEFAULT_MAX_SEARCHES = 50;

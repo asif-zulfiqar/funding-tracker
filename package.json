@@ -14,7 +14,7 @@
     "typecheck": "tsc --noEmit",
     "check": "node scripts/check.ts",
     "test:ai": "node scripts/test-ai.ts",
-    "test": "node --test \"scripts/**/*.test.ts\"",
+    "test": "node --test \"scripts/**/*.test.ts\" \"shared/**/*.test.ts\" \"src/**/*.test.ts\"",
     "collect": "node scripts/collect.ts",
     "import:vc": "node scripts/import-vc.ts",
     "import:sec": "node scripts/import-sec.ts",

@@ -14,7 +14,7 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: "Funding Tracker",
-  description: "Pre-seed and seed rounds for AI and Voice AI startups",
+  description: "Investors who back early-stage AI startups",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

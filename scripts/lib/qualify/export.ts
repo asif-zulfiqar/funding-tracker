@@ -1,7 +1,7 @@
 // Rows of data/fit-investors.csv (npm run export:fit). Pure, so it can be tested.
 
-import { isPlainObject } from "../collect/json.ts";
-import type { FitRow } from "./store.ts";
+import { isPlainObject } from "../../../shared/lib/collect/json.ts";
+import type { FitRow } from "../../../shared/lib/qualify/store.ts";
 
 export const FIT_EXPORT_FILE = "data/fit-investors.csv";
 

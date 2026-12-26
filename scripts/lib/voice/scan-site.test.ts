@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, before, test } from "node:test";
-import { createFetcher } from "../verify/fetcher.ts";
+import { createFetcher } from "../../../shared/lib/verify/fetcher.ts";
 import type { VoiceStartup } from "./match.ts";
 import { createHostGate, groupBySite, runPool, scanFirm, type FirmScan } from "./scan-site.ts";
 import { buildScanPatch } from "./store.ts";

@@ -3,7 +3,7 @@
 
 import { readFileSync } from "node:fs";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { parseCsvRows } from "../csv.ts";
+import { parseCsvRows } from "../../../shared/lib/csv.ts";
 import { FORMATS } from "./formats.ts";
 import { splitDirectory } from "./match.ts";
 import { bump, planDirectory, type DirPlan } from "./plan.ts";

@@ -4,9 +4,9 @@
 // filled only; the source, its rows and contact names are added. check_status, fit_status
 // and geo_scope are never touched. Pure, so it can be tested.
 
-import { isPlainObject } from "../collect/json.ts";
-import { hostOf } from "../verify/website.ts";
-import type { DirectoryEntry } from "./claims.ts";
+import { isPlainObject } from "../../../shared/lib/collect/json.ts";
+import { hostOf } from "../../../shared/lib/verify/website.ts";
+import type { DirectoryEntry } from "../../../shared/lib/directory/claims.ts";
 import { canonical, linkedinPersonKey } from "./clean.ts";
 import { bump, differentPeople, mergeEntry, SKIPS, union, type DirInvestor } from "./plan.ts";
 
