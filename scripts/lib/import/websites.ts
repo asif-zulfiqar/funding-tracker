@@ -9,7 +9,7 @@ import { hostOf, websiteRejection } from "../verify/website.ts";
 // profiles or tools, not a firm's own website.
 const EXTRA_REJECTED_HOSTS = [
   "threads.net", "bsky.app", "mastodon.social", "coda.io", "t.me", "wa.me", "calendly.com",
-  "docsend.com", "carrd.co", "sites.google.com", "linktree.com", "beacons.ai", "angellist.co",
+  "docsend.com", "carrd.co", "sites.google.com", "linktree.com", "beacons.ai", "angellist.co", "notion.so",
 ];
 
 const HOST = /^(?!-)[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/;

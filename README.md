@@ -343,6 +343,52 @@ website, number of voice startups, voice startups, proof type (`deal`, `firm web
 `both`), proof links, check status. Ordered PK, AE, QA, SA, US, GB, CA, AU, then other
 countries; within each, most voice startups first.
 
+## Investor lists: import all, stats, export
+
+Save the lists in `data/` (git-ignored), then:
+
+```bash
+npm run import:all -- --dry-run   # reads the files, prints counts, touches nothing
+npm run import:all                # saves to Supabase
+npm run stats                     # what is saved now (read only)
+npm run export:all                # writes data/investors-all.csv
+```
+
+`import:all` imports these files and skips the ones that are not there:
+
+| File | Source name |
+| --- | --- |
+| `data/directory-investors.csv` | Seed fund lists |
+| `data/active-preseed.csv` | Active Pre-Seed |
+| `data/no-warm-intro.csv` | No Warm Intro |
+| `data/saas-angels.csv` | SaaS Angels |
+
+One file, or a file with another format (for example Ramp):
+
+```bash
+npm run import:directory -- --file data/ramp.csv --source "Ramp" --dry-run   # unknown format: prints its headers
+npm run import:directory -- --file data/ramp.csv --source "Ramp" --map "name=Investor,website=URL,stage=Stage" --dry-run
+npm run import:directory -- --file data/ramp.csv --source "Ramp" --map "name=Investor,website=URL,stage=Stage"
+```
+
+`--map` fields: name, first_name, last_name, type, website, stage, verticals, check_size, country,
+linkedin, contact, leads, notes. Use the same `--source` name each time you import the same list.
+
+- Every real investor is saved, also when AI, B2B, stage or geography is missing. Every row that is
+  not saved is counted with a reason.
+- Emails and phone numbers are removed before anything is saved.
+- A firm is matched to a saved one by website, then by name. A person is matched by LinkedIn
+  profile, then by name. Two different people with the same name are not merged: the second is
+  skipped and counted, because names are unique in the database.
+- Only empty fields are filled. The list's name is added to `directory_source` and the original row
+  is kept in `directory_data`. Running it twice changes nothing.
+- SaaS Angels are people: their company and its website are kept in `directory_data` only.
+- These are claims from lists: nothing is marked as confirmed.
+
+`export:all` writes every investor (fit first, not_fit last) with source and check_status. In the
+columns stages, AI, B2B and geography, "(list)" means a list says it and "(website)" means the
+investor's own website says it.
+
 ## Early-stage investors: import, qualify, export
 
 Goal: investors who back AI startups at **pre-seed or seed**, invest in **B2B**, and are **not
@@ -374,8 +420,9 @@ npm run qualify -- --redecide                 # apply the rules again to saved e
 npm run qualify -- --recheck --limit 20       # read again investors already checked
 ```
 
-- Takes investors with early deals that are not checked yet, most deals first. People (angels)
-  and investors without a website are skipped and counted.
+- Takes investors that are not checked yet and have an early deal, or that an investor list calls
+  pre-seed, seed or idea stage. Those with AI and B2B shown come first, then most early deals.
+  People (angels) and investors without a website are skipped and counted.
 - The same website rules as `verify`: robots.txt first, the terms page if linked (a ban on
   automated access means nothing is used), then at most 3 pages: home, one thesis / about / FAQ
   page and one apply / pitch page. At most 12,000 characters of text per investor.
@@ -383,14 +430,18 @@ npm run qualify -- --recheck --limit 20       # read again investors already che
   apply link, each with an exact quote. Code checks every quote against the page and drops what
   fails. Text on the page is treated as data, never as instructions.
 - **Code decides, not the AI:**
-  - **not_fit**: a quote says consumer only, only Series A or later, or limited to one region.
+  - **not_fit**: a quote says consumer only, only Series A or later, or limited to one region; or the
+    No Warm Intro list names exactly one state, country or region.
   - **fit**: early stage, AI, B2B and geography (global or several regions) all shown.
   - **likely**: early stage and AI shown and nothing rules it out, but B2B and/or geography is
     not stated. The reason names what is not stated.
   - **review**: everything else, with the missing points in the reason.
-- Early stage and AI are shown by a website quote or by an early deal (every early deal in the
-  file is a voice AI startup). B2B and geography are shown only by a website quote. "Not stated"
-  never counts as yes. Each point keeps where it came from: `website` or `deal`.
+- Early stage and AI are shown by a website quote, an early deal (every early deal in the file is
+  a voice AI startup) or an investor list. B2B and geography are shown by a website quote or a
+  list. The website comes first: a list only counts where the website does not say. From lists,
+  geography is read only from No Warm Intro's Geography column, never from a head office. "Not
+  stated" never counts as yes. Each point keeps where it came from: `website`, `deal` or
+  `directory`.
 - If the website could not be read, the result is `likely` at most, and the reason says so.
 - `--redecide` uses the saved evidence only: no website is opened, no AI is called.
 - `--recheck` starts with the oldest check, so a stopped recheck goes on where it stopped. If a
@@ -409,7 +460,7 @@ npm run export:fit
 Writes `data/fit-investors.csv`: fit first, then likely, then review (never not_fit), most early
 deals first.
 Columns: name, type, country, website, apply link, stages, AI, B2B, geography, geography note,
-early deals, startups, last deal, status, reason, points from (website or deal), proof links.
+early deals, startups, last deal, status, reason, points from (website, deal or directory), proof links.
 AI, B2B and geography are the values the decision used.
 
 ### Wrong websites
@@ -495,6 +546,10 @@ scripts on your computer.
 | `npm run import:voice` | Imports Voice AI deals from `data/voice-deals.csv` (`--dry-run` touches nothing) |
 | `npm run scan:voice` | Looks for Voice AI on VC firms' own websites, in code only (`--countries`, `--limit N`, `--concurrency N`) |
 | `npm run export:voice` | Writes `data/voice-vc-firms.csv`: VC firms with `voice_ai` = `yes` |
+| `npm run import:directory` | Imports one investor list (`--file`, `--source`, `--map`; `--dry-run` touches nothing) |
+| `npm run import:all` | Imports every known investor list in `data/` (`--dry-run` touches nothing) |
+| `npm run stats` | Prints investor counts. Reads only. |
+| `npm run export:all` | Writes `data/investors-all.csv`: every investor, with source and check_status |
 | `npm run import:early` | Imports `data/early-stage-investors.csv` (`--dry-run` touches nothing) |
 | `npm run qualify` | Decides fit / likely / review / not_fit on investors' own websites (`--limit N`, `--max-tokens N`, `--countries`, `--redecide`, `--recheck`) |
 | `npm run export:fit` | Writes `data/fit-investors.csv`: fit first, then likely, then review |

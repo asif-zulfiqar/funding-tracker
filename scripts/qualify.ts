@@ -1,4 +1,4 @@
-// npm run qualify                                  qualify investors with early deals, most deals first
+// npm run qualify                                  qualify early-stage investors, AI and B2B first, then most early deals
 // npm run qualify -- --countries PK,AE,QA,SA       only investors based in, or investing in, these countries
 // npm run qualify -- --limit 10                    at most this many investors this run
 // npm run qualify -- --max-tokens 500000           token limit per model, across runs (default 900000)
@@ -6,8 +6,8 @@
 // npm run qualify -- --recheck                     read again investors already checked, oldest check first
 //
 // Goal: investors who back AI startups at pre-seed or seed, invest in B2B, and are not limited
-// to one state, country or region. For each investor with early_deal_count > 0 and
-// fit_status "unchecked" (people and investors without a website are skipped and counted):
+// to one state, country or region. For each investor with an early deal, or that an investor
+// list (directory_data) calls early stage, and fit_status "unchecked" (people and investors without a website are skipped and counted):
 // the same website rules as npm run verify, at most 3 pages (home, thesis/about/FAQ,
 // apply/pitch) and 12,000 characters; Qwen with search OFF answers with quotes that code
 // checks; code decides fit, likely, not_fit or review. Saves after each investor; resumes by itself.
@@ -21,6 +21,7 @@ import { parseCountries } from "./lib/collect/tasks.ts";
 import { averageTokens, DEFAULT_MAX_TOKENS } from "./lib/collect/usage.ts";
 import { isCi } from "./lib/ci.ts";
 import { loadLocalEnv, missingVars, redactSecrets } from "./lib/env.ts";
+import { readClaims } from "./lib/directory/claims.ts";
 import { redecideFit } from "./lib/qualify/decide.ts";
 import { qualifyFirm } from "./lib/qualify/qualify-firm.ts";
 import { loadQualifyCandidates, loadRedecideRows, requireLikelyMigration, saveFit, saveRedecided } from "./lib/qualify/store.ts";
@@ -131,7 +132,7 @@ async function main(): Promise<void> {
 
   console.log("Qualify early-stage investors on their own websites (AI search off)");
   console.log(`Countries:  ${args.countries?.join(", ") ?? "all"} (based in or investing in)`);
-  console.log(`${args.recheck ? "Checked:   " : "Unchecked: "} ${all.length} with early deals`);
+  console.log(`${args.recheck ? "Checked:   " : "Unchecked: "} ${all.length} with early deals (${all.filter((f) => (f.early_deal_count ?? 0) > 0).length}) or early stage in an investor list`);
   console.log(`Skipped:    ${people.length} people, ${noWebsite.length} without a website`);
   console.log(`To check:   ${firms.length} now${firms.length < ready.length ? ` (${ready.length} in all)` : ""}`);
   console.log(`Limit:      ${fmt(args.maxTokens)} tokens per model`);
@@ -160,7 +161,7 @@ async function main(): Promise<void> {
       break;
     }
     try {
-      const result = await qualifyFirm({ id: firm.id, name: firm.name, website: firm.website as string, early_deal_count: firm.early_deal_count }, { fetcher, ask });
+      const result = await qualifyFirm({ id: firm.id, name: firm.name, website: firm.website as string, early_deal_count: firm.early_deal_count ?? 0, directory: readClaims(firm.directory_data) }, { fetcher, ask });
       const saved = await saveFit(db, firm.id, firm.fit_status, result);
       counts[saved.status]++;
       if (saved.kept) counts.kept++;

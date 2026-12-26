@@ -1,7 +1,12 @@
 // Minimal CSV reading and writing (RFC 4180: commas, double quotes, CRLF or LF).
 
-/** Parses CSV text into rows of fields. A leading byte-order mark is ignored. */
+/** Parses CSV text into rows of fields, without empty rows. A leading byte-order mark is ignored. */
 export function parseCsv(text: string): string[][] {
+  return parseCsvRows(text).filter((r) => r.some((f) => f.trim() !== ""));
+}
+
+/** Like parseCsv, but keeps rows of empty fields (",,,") so they can be counted. Blank lines are left out. */
+export function parseCsvRows(text: string): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
   let field = "";
@@ -35,8 +40,7 @@ export function parseCsv(text: string): string[][] {
     row.push(field);
     rows.push(row);
   }
-  // Drop fully empty lines.
-  return rows.filter((r) => r.some((f) => f.trim() !== ""));
+  return rows.filter((r) => r.length > 1 || r[0].trim() !== "");
 }
 
 /**

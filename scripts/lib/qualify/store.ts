@@ -5,6 +5,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { FitStatus } from "../../../shared/constants.ts";
 import { fillNulls } from "../collect/dedupe.ts";
 import { isPlainObject } from "../collect/json.ts";
+import { readClaims } from "../directory/claims.ts";
 import { redecideFit, type Redecided } from "./decide.ts";
 import type { SavedEarly } from "./early.ts";
 import type { QualifyResult } from "./qualify-firm.ts";
@@ -43,8 +44,37 @@ export interface QualifyCandidate {
   country: string | null;
   website: string | null;
   invests_in: string[] | null;
-  early_deal_count: number;
+  early_deal_count: number | null;
+  ai_focus: string | null;
+  b2b: string | null;
+  directory_data: unknown;
+  created_at: string;
   fit_status: FitStatus;
+  fit_checked_at: string | null;
+}
+
+/**
+ * The investors to qualify, in order: those with an early deal, or that an investor list
+ * calls early stage. First those with AI and B2B shown, then most early deals, then the
+ * oldest. With recheck: the oldest check first.
+ */
+export function orderCandidates(rows: readonly QualifyCandidate[], recheck = false): QualifyCandidate[] {
+  const time = (t: string | null) => (t ? Date.parse(t) : 0);
+  return rows
+    .map((row) => {
+      const claims = readClaims(row.directory_data);
+      const deals = row.early_deal_count ?? 0;
+      const ai = deals > 0 || row.ai_focus === "yes" || claims.ai !== null;
+      const b2b = row.b2b === "yes" || claims.b2b !== null;
+      return { row, deals, candidate: deals > 0 || claims.early !== null, first: ai && b2b ? 0 : 1 };
+    })
+    .filter((x) => x.candidate)
+    .sort(
+      (a, b) =>
+        (recheck ? time(a.row.fit_checked_at) - time(b.row.fit_checked_at) : 0) ||
+        a.first - b.first || b.deals - a.deals || time(a.row.created_at) - time(b.row.created_at) || a.row.id.localeCompare(b.row.id),
+    )
+    .map((x) => x.row);
 }
 
 /** Stops before any work when 'likely' could not be saved: the same migration adds this column. */
@@ -54,28 +84,23 @@ export async function requireLikelyMigration(db: SupabaseClient): Promise<void> 
 }
 
 /**
- * Investors with early deals to read. Normally those not qualified yet, most deals first (a
- * stopped run resumes). With recheck: those already checked, the oldest check first, so a
- * stopped recheck goes on with the ones it did not reach.
+ * Investors to read. Normally those not qualified yet (a stopped run resumes). With recheck:
+ * those already checked, the oldest check first, so a stopped recheck goes on with the ones it
+ * did not reach.
  */
-export function loadQualifyCandidates(db: SupabaseClient, recheck = false): Promise<QualifyCandidate[]> {
-  return selectAll<QualifyCandidate>(
+export async function loadQualifyCandidates(db: SupabaseClient, recheck = false): Promise<QualifyCandidate[]> {
+  const rows = await selectAll<QualifyCandidate>(
     (from, to) => {
       const base = db
         .from("investors")
-        .select("id, name, type, country, website, invests_in, early_deal_count, fit_status")
-        .gt("early_deal_count", 0);
-      const query = recheck
-        ? base.neq("fit_status", "unchecked").order("fit_checked_at", { ascending: true, nullsFirst: true })
-        : base.eq("fit_status", "unchecked");
-      return query
-        .order("early_deal_count", { ascending: false })
-        .order("created_at", { ascending: true })
-        .order("id", { ascending: true })
-        .range(from, to);
+        .select("id, name, type, country, website, invests_in, early_deal_count, ai_focus, b2b, directory_data, created_at, fit_status, fit_checked_at")
+        .or("early_deal_count.gt.0,directory_data.not.is.null");
+      const query = recheck ? base.neq("fit_status", "unchecked") : base.eq("fit_status", "unchecked");
+      return query.order("id", { ascending: true }).range(from, to);
     },
     "load investors to qualify",
   );
+  return orderCandidates(rows, recheck);
 }
 
 export interface SavedFit {
@@ -89,10 +114,11 @@ export interface SavedFit {
   fit_reason: string | null;
   fit_evidence: unknown;
   early_deal_count: number | null;
+  directory_data?: unknown;
 }
 
 /** The update after qualify: the fit columns, plus details that fill nulls only ("not_stated" counts as empty). */
-export function buildFitPatch(saved: Omit<SavedFit, "fit_status" | "fit_reason" | "fit_evidence" | "early_deal_count">, result: QualifyResult): Record<string, unknown> {
+export function buildFitPatch(saved: Omit<SavedFit, "fit_status" | "fit_reason" | "fit_evidence" | "early_deal_count" | "directory_data">, result: QualifyResult): Record<string, unknown> {
   const patch: Record<string, unknown> = {
     fit_status: result.status,
     fit_reason: result.reason,
@@ -120,7 +146,7 @@ export function keptReading(saved: SavedFit, result: QualifyResult): Redecided |
 export async function saveFit(db: SupabaseClient, id: string, fromStatus: FitStatus, result: QualifyResult): Promise<{ status: Redecided["status"]; reason: string; kept: boolean }> {
   const { data, error } = await db
     .from("investors")
-    .select("stages, ai_focus, b2b, geo_scope, geo_note, apply_url, fit_status, fit_reason, fit_evidence, early_deal_count")
+    .select("stages, ai_focus, b2b, geo_scope, geo_note, apply_url, fit_status, fit_reason, fit_evidence, early_deal_count, directory_data")
     .eq("id", id)
     .single();
   if (error) throw new Error(`read investor: ${error.message}`);
@@ -141,6 +167,7 @@ export interface RedecideRow {
   country: string | null;
   invests_in: string[] | null;
   early_deal_count: number | null;
+  directory_data: unknown;
   fit_status: FitStatus;
   fit_reason: string | null;
   fit_evidence: unknown;
@@ -152,7 +179,7 @@ export function loadRedecideRows(db: SupabaseClient): Promise<RedecideRow[]> {
     (from, to) =>
       db
         .from("investors")
-        .select("id, name, country, invests_in, early_deal_count, fit_status, fit_reason, fit_evidence")
+        .select("id, name, country, invests_in, early_deal_count, directory_data, fit_status, fit_reason, fit_evidence")
         .neq("fit_status", "unchecked")
         .order("id", { ascending: true })
         .range(from, to),

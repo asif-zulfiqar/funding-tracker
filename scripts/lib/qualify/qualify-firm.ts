@@ -10,6 +10,7 @@
 // The fetcher and the model are passed in, so tests use a fake site and a fake model.
 
 import type { InvestorStage } from "../../../shared/constants.ts";
+import type { DirectoryClaims } from "../directory/claims.ts";
 import type { Fetcher } from "../verify/fetcher.ts";
 import { extractLinks, htmlToText, type PageLink } from "../verify/html.ts";
 import { findPages, termsForbidAutomation } from "../verify/pages.ts";
@@ -28,6 +29,8 @@ export interface FirmToQualify {
   name: string;
   website: string;
   early_deal_count: number;
+  /** What investor lists say; the website comes first. */
+  directory?: DirectoryClaims | null;
 }
 
 export interface QualifyDeps {
@@ -64,7 +67,7 @@ export interface FitEvidence {
   quotes: Record<string, SavedQuote>;
   dropped: { field: string; reason: string }[];
   early_deal_count: number;
-  /** Each point with where it came from: website or deal. */
+  /** Each point with where it came from: website, deal or directory. */
   checks: FitDecision["checks"] | null;
   notes: string[];
 }
@@ -103,7 +106,7 @@ export async function qualifyFirm(firm: FirmToQualify, deps: QualifyDeps): Promi
   };
   const siteProblem = (problem: string, temporary = problem.includes("site did not open")) => {
     evidence.site_problem = problem;
-    return finish(decideFit({ answers: null, earlyDealCount: firm.early_deal_count, siteProblem: problem }), null, temporary);
+    return finish(decideFit({ answers: null, earlyDealCount: firm.early_deal_count, siteProblem: problem, directory: firm.directory }), null, temporary);
   };
 
   const root = siteRoot(firm.website);
@@ -181,5 +184,5 @@ export async function qualifyFirm(firm: FirmToQualify, deps: QualifyDeps): Promi
   ];
   for (const [field, q] of quotes) if (q) evidence.quotes[field] = { value: q.value, quote: q.quote, page_url: q.page_url };
   if (checked.stages) evidence.quotes.stages.only = checked.stages.only;
-  return finish(decideFit({ answers: checked, earlyDealCount: firm.early_deal_count, siteProblem: null }), fieldsFrom(checked));
+  return finish(decideFit({ answers: checked, earlyDealCount: firm.early_deal_count, siteProblem: null, directory: firm.directory }), fieldsFrom(checked));
 }
