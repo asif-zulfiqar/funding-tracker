@@ -287,7 +287,7 @@ test("stats and export:all", () => {
     stages: null, focus: null, verticals: null, check_size: null, leads_rounds: null, cold_investments: null, founder_notes: null, invests_in: null,
     last_investment: null, sector_note: null, geo_scope: null, geo_note: null, ai_focus: "not_stated", b2b: null, early_deal_count: null, early_startups: null,
     last_early_deal: null, voice_ai: "not_checked", voice_startups: null, voice_evidence: null, directory_source: null, directory_data: null, source_url: null,
-    status: "unverified", check_status: "unchecked", check_reason: null, fit_status: "unchecked", fit_reason: null, created_at: "2026-12-26T00:00:00Z", ...over,
+    status: "unverified", check_status: "unchecked", check_reason: null, fit_status: "unchecked", fit_reason: null, fit_scanned_at: null, fit_scan: null, created_at: "2026-12-26T00:00:00Z", ...over,
   });
   const rows = [
     row({ name: "Acorn Fund", check_size: "$1M", directory_source: ["Made up"], directory_data: { "Made up": inv.entry } }),
@@ -299,6 +299,20 @@ test("stats and export:all", () => {
   assert.deepEqual(Object.fromEntries(stats.have), { website: 0, stage: 1, AI: 1, B2B: 1, geography: 1, "check size": 1 });
   assert.deepEqual(Object.fromEntries(stats.by[1].counts), { "Made up": 1, "SEC record": 1, "Web search or own list": 1 });
   assert.deepEqual(stats.by[2].counts, [["US", 1], ["not known", 2]]);
+  const quote = (value: unknown) => ({ value, quote: "made-up sentence", page_url: "https://dogwood.example/" });
+  const scanned = row({
+    name: "Dogwood", website: "https://dogwood.example/", fit_scanned_at: "2026-12-28T00:00:00Z",
+    fit_scan: { site_problem: null, quotes: { stages: quote(["seed"]), ai_focus: quote("yes"), b2b: quote("yes") } },
+  });
+  const unread = row({ website: "https://elm.example/", fit_scanned_at: "2026-12-28T00:00:00Z", fit_scan: { site_problem: "blocked by robots.txt", quotes: {} } });
+  const waiting = row({ website: "https://fir.example/" });
+  const scan = Object.fromEntries(buildStats([scanned, unread, waiting, { ...waiting, type: "angel" }]).by[5].counts);
+  assert.deepEqual(scan, {
+    scanned: 2, "website read": 1, "website not read": 1, "early stage": 1, AI: 1, B2B: 1, "consumer only": 0, geography: 0,
+    "early stage, AI and B2B (first for qualify)": 1, "not scanned yet": 1,
+  });
+  const line = buildAllExportRows([scanned])[1];
+  assert.deepEqual(["stages", "AI", "geography"].map((h) => line[ALL_EXPORT_HEADER.indexOf(h)]), ["seed (website text)", "yes (website text)", ""]);
   const out = buildAllExportRows(rows);
   assert.deepEqual(out.slice(1).map((r) => r[0]), ["Birch", "Acorn Fund", "Cedar"]);
   for (const r of out) assert.equal(r.length, ALL_EXPORT_HEADER.length);

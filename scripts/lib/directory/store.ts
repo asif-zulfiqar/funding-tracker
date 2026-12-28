@@ -5,7 +5,7 @@ import { SAVED_COLUMNS, updateBatches, type DirSplit, type SavedInvestor } from 
 
 const PAGE = 1000;
 const BATCH = 200;
-export const DIRECTORY_MIGRATION = "20261226000100_investor_likely_directories.sql";
+export const DIRECTORY_MIGRATION = "20261228000100_investor_fit_scan.sql";
 
 export async function loadAllInvestors<T>(db: SupabaseClient, columns: string): Promise<T[]> {
   const rows: T[] = [];

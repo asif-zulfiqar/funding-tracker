@@ -8,7 +8,7 @@ import type { FitRow } from "../../../shared/lib/qualify/store.ts";
 const row = (name: string, status: FitRow["fit_status"], deals: number, over: Partial<FitRow> = {}): FitRow => ({
   name, type: "vc", country: "US", website: `https://${name.toLowerCase()}.example/`, apply_url: null, stages: ["seed"],
   ai_focus: "yes", b2b: "yes", geo_scope: "global", geo_note: null, early_deal_count: deals, early_startups: ["Speakwell"],
-  last_early_deal: "2026-09", fit_status: status, fit_reason: status, fit_evidence: null, ...over,
+  last_early_deal: "2026-09", fit_status: status, fit_reason: status, fit_evidence: null, fit_scan: null, ...over,
 });
 
 test("fit first, then likely, then review, most early deals first; never not_fit or unchecked", () => {

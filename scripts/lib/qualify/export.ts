@@ -1,6 +1,7 @@
 // Rows of data/fit-investors.csv (npm run export:fit). Pure, so it can be tested.
 
 import { isPlainObject } from "../../../shared/lib/collect/json.ts";
+import { readScan } from "../../../shared/lib/qualify/decide.ts";
 import type { FitRow } from "../../../shared/lib/qualify/store.ts";
 
 export const FIT_EXPORT_FILE = "data/fit-investors.csv";
@@ -20,8 +21,11 @@ function savedPoint(evidence: unknown, key: string): { value: string; source: un
   return isPlainObject(p) && typeof p.value === "string" ? { value: p.value, source: p.source } : null;
 }
 
+/** What the status was decided on: qualify's evidence, else what scan:fit saved. */
+const decidedOn = (r: FitRow) => r.fit_evidence ?? r.fit_scan;
+
 /** The value the decision used, so the row never disagrees with its status; null for older evidence. */
-const point = (r: FitRow, key: string) => savedPoint(r.fit_evidence, key)?.value ?? null;
+const point = (r: FitRow, key: string) => savedPoint(decidedOn(r), key)?.value ?? null;
 
 /** Where each point came from, e.g. "early stage: deal; AI: deal; B2B: website". Not stated points are left out. */
 export function pointSources(evidence: unknown): string {
@@ -61,7 +65,7 @@ export function buildFitExportRows(rows: readonly FitRow[]): string[][] {
       r.country ?? "",
       r.website ?? "",
       r.apply_url ?? "",
-      list(r.stages),
+      list(r.stages) || list(readScan(r.fit_scan)?.stages?.value ?? null),
       point(r, "ai") ?? r.ai_focus ?? "",
       point(r, "b2b") ?? r.b2b ?? "",
       point(r, "geography") ?? r.geo_scope ?? "",
@@ -71,8 +75,8 @@ export function buildFitExportRows(rows: readonly FitRow[]): string[][] {
       r.last_early_deal ?? "",
       r.fit_status,
       r.fit_reason ?? "",
-      pointSources(r.fit_evidence),
-      fitProofLinks(r.fit_evidence).join("; "),
+      pointSources(decidedOn(r)),
+      fitProofLinks(decidedOn(r)).join("; "),
     ]),
   ];
 }

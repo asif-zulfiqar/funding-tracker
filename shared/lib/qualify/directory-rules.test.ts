@@ -50,7 +50,7 @@ test("redecide reads the lists too; damaged directory_data says nothing", () => 
 
 test("candidates: early deals or a list's early stage; AI and B2B first, then most early deals", () => {
   const row = (id: string, over: Partial<QualifyCandidate>): QualifyCandidate => ({
-    id, name: id, type: "vc", country: null, website: null, invests_in: null, early_deal_count: null, ai_focus: null, b2b: null, directory_data: null,
+    id, name: id, type: "vc", country: null, website: null, invests_in: null, early_deal_count: null, ai_focus: null, b2b: null, directory_data: null, fit_scan: null,
     created_at: "2026-12-01T00:00:00Z", fit_status: "unchecked", fit_checked_at: null, ...over,
   });
   const rows = [

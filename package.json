@@ -28,6 +28,7 @@
     "import:all": "node scripts/import-all.ts",
     "stats": "node scripts/stats.ts",
     "export:all": "node scripts/export-all.ts",
+    "scan:fit": "node scripts/scan-fit.ts",
     "qualify": "node scripts/qualify.ts",
     "export:fit": "node scripts/export-fit.ts",
     "fix:websites": "node scripts/fix-websites.ts",

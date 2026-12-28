@@ -98,7 +98,9 @@ The SQL files in `supabase/migrations` must be run in name order, once each.
    and click **Run**.
 10. Open a new query, paste `supabase/migrations/20261227000100_investor_search_view.sql` and
     click **Run**.
-11. Run `npm run check`. Every line should show `OK`.
+11. Open a new query, paste `supabase/migrations/20261228000100_investor_fit_scan.sql` and
+    click **Run**.
+12. Run `npm run check`. Every line should show `OK`.
 
 The first file creates the tables. The second turns on row level security: logged-in users can
 read and edit every table, and anonymous visitors get nothing. The third adds investor details
@@ -111,7 +113,9 @@ early-stage and fit columns (`early_deal_count`, `geo_scope`, `b2b`, `ai_focus`,
 `fit_status` and others). The eighth allows `fit_status` = `likely` and adds columns for details
 from investor directories (`contact_names`, `verticals`, `check_size`, `leads_rounds`,
 `cold_investments`, `founder_notes`, `directory_source`, `directory_data`). All use the same access rules.
-The ninth adds the view `investor_search`, which the dashboard reads: logged-in users only.
+The ninth adds the view `investor_search`, which the dashboard reads: logged-in users only. The tenth
+adds `fit_scanned_at` and `fit_scan` (what `npm run scan:fit` finds) and updates the view to use them.
+Run it before you use or deploy the code of this step: `qualify`, `stats`, the exports and the dashboard need it.
 
 ## Collect data
 
@@ -390,8 +394,8 @@ linkedin, contact, leads, notes. Use the same `--source` name each time you impo
 - These are claims from lists: nothing is marked as confirmed.
 
 `export:all` writes every investor (fit first, not_fit last) with source and check_status. In the
-columns stages, AI, B2B and geography, "(list)" means a list says it and "(website)" means the
-investor's own website says it.
+columns stages, AI, B2B and geography, "(list)" means a list says it, "(website)" means the
+investor's own website says it, and "(website text)" means `scan:fit` found it there without AI.
 
 ## Early-stage investors: import, qualify, export
 
@@ -415,7 +419,30 @@ npm run import:early                # saves to Supabase
 - "Fit for us" is never imported: `qualify` decides that. "Stage (own website)", "Page
   checked" and "Note" have no column and are not imported either.
 
-### 2. Qualify on the investor's own website
+### 2. Scan websites without AI
+
+```bash
+npm run scan:fit -- --limit 20        # a small first run
+npm run scan:fit                      # everyone not scanned yet
+npm run scan:fit -- --concurrency 4   # sites read in parallel (default 8, max 10)
+```
+
+- Finds early stage, AI, B2B and geography in the website text with phrase rules, in code only: **no AI
+  call and no tokens**. It also works after 9 January 2027.
+- Reads every investor except angels that has a website, is `unchecked` and was not scanned before.
+  Order: early stage or AI in an investor list, then family offices whose notes say "Says it backs
+  startups", then VC firms, then the rest.
+- The same website rules and the same pages as `qualify` below. One request at a time per site, 2 s apart.
+- The exact sentence and its page are saved in `fit_scan`. Questions, negations, news, biographies, office
+  addresses and unclear sentences give nothing: a missed point is only "not stated".
+- If early stage and AI are both shown, `fit_status` becomes `likely` (or `not_fit` when a sentence or a list
+  rules the investor out). From this scan alone it is never `fit`. Otherwise it stays `unchecked`.
+- `qualify` still reads these investors later and may replace the result. The scan never replaces a
+  `qualify` result. Do not run the two at the same time.
+- Saves after each investor; stop any time and run again to continue. An investor that gives an error is
+  counted and tried again next run. A website that could not be read is saved with the reason and not tried again.
+
+### 3. Qualify on the investor's own website
 
 ```bash
 npm run qualify -- --limit 10                 # a small first run
@@ -424,8 +451,9 @@ npm run qualify -- --redecide                 # apply the rules again to saved e
 npm run qualify -- --recheck --limit 20       # read again investors already checked
 ```
 
-- Takes investors that are not checked yet and have an early deal, or that an investor list calls
-  pre-seed, seed or idea stage. Those with AI and B2B shown come first, then most early deals.
+- Takes investors that `qualify` has not checked yet and that have an early deal, or that an investor list
+  or `scan:fit` calls early stage. Those where `scan:fit` found early stage, AI and B2B come first, then
+  those with AI and B2B shown, then most early deals.
   People (angels) and investors without a website are skipped and counted.
 - The same website rules as `verify`: robots.txt first, the terms page if linked (a ban on
   automated access means nothing is used), then at most 3 pages: home, one thesis / about / FAQ
@@ -443,10 +471,11 @@ npm run qualify -- --recheck --limit 20       # read again investors already che
   - **review**: everything else, with the missing points in the reason.
 - Early stage and AI are shown by a website quote, an early deal (every early deal in the file is
   a voice AI startup) or an investor list. B2B and geography are shown by a website quote or a
-  list. The website comes first: a list only counts where the website does not say. From lists,
+  list. The website comes first: a list only counts where the website does not say. What `scan:fit` found
+  counts after website quotes read by AI and after deals, and before lists. From lists,
   geography is read only from No Warm Intro's Geography column, never from a head office. "Not
-  stated" never counts as yes. Each point keeps where it came from: `website`, `deal` or
-  `directory`.
+  stated" never counts as yes. Each point keeps where it came from: `website`, `deal`,
+  `website text (not AI-checked)` or `directory`.
 - If the website could not be read, the result is `likely` at most, and the reason says so.
 - `--redecide` uses the saved evidence only: no website is opened, no AI is called.
 - `--recheck` starts with the oldest check, so a stopped recheck goes on where it stopped. If a
@@ -456,7 +485,7 @@ npm run qualify -- --recheck --limit 20       # read again investors already che
 - Saves after each investor; stop any time and run again to continue. The same zero-cost
   guards as `collect` apply (model fallback, `--max-tokens`, refuses to run from 9 January 2027).
 
-### 3. Export
+### 4. Export
 
 ```bash
 npm run export:fit
@@ -465,7 +494,7 @@ npm run export:fit
 Writes `data/fit-investors.csv`: fit first, then likely, then review (never not_fit), most early
 deals first.
 Columns: name, type, country, website, apply link, stages, AI, B2B, geography, geography note,
-early deals, startups, last deal, status, reason, points from (website, deal or directory), proof links.
+early deals, startups, last deal, status, reason, points from (website, deal, website text or directory), proof links.
 AI, B2B and geography are the values the decision used.
 
 ### Wrong websites
@@ -513,7 +542,9 @@ One page behind a login.
 - **Our requirements** (on by default) shows investors with an early-stage sign and AI shown, not
   consumer only, not limited to one region, and not marked not_fit. **All investors** clears every filter.
 - "Not stated" means no source says it. It is never shown as "No".
-- Geography comes from `qualify` only. An investor whose list names a single region shows "Not stated"
+- Points found by `scan:fit` count too. The side panel lists them under "Website text (not AI-checked)" with
+  the sentence and its page.
+- Geography comes from `qualify` or `scan:fit`. An investor whose list names a single region shows "Not stated"
   until `npm run qualify` (or **Enrich with AI**) has decided it.
 - Filters, sorting and the page number are in the URL, so a view can be bookmarked.
 - **Export CSV** downloads every row that matches the filters.
@@ -586,6 +617,7 @@ dashboard works, and the two AI features say that AI is not set up. After changi
 | `npm run stats` | Prints investor counts. Reads only. |
 | `npm run export:all` | Writes `data/investors-all.csv`: every investor, with source and check_status |
 | `npm run import:early` | Imports `data/early-stage-investors.csv` (`--dry-run` touches nothing) |
+| `npm run scan:fit` | Finds early stage, AI, B2B and geography on investors' own websites, in code only (`--limit N`, `--concurrency N`) |
 | `npm run qualify` | Decides fit / likely / review / not_fit on investors' own websites (`--limit N`, `--max-tokens N`, `--countries`, `--redecide`, `--recheck`) |
 | `npm run export:fit` | Writes `data/fit-investors.csv`: fit first, then likely, then review |
 | `npm run fix:websites` | Clears saved websites that are not a firm's own site (`--dry-run`) |
@@ -597,6 +629,6 @@ dashboard works, and the two AI features say that AI is not set up. After changi
   keys or collected data.
 - A value the source does not state is stored as null, never guessed.
 - Every funding round links to at least one source URL.
-- `npm run collect` does not crawl websites. Only `npm run verify` opens web pages, and only a
-  VC firm's own public site, within the limits above. FinSMEs, Crunchbase and LinkedIn are
+- `npm run collect` does not crawl websites. Only `npm run verify`, `scan:voice`, `scan:fit` and
+  `qualify` open web pages, and only an investor's own public site, within the limits above. FinSMEs, Crunchbase and LinkedIn are
   never scraped.

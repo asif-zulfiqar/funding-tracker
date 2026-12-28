@@ -11,7 +11,7 @@ import { countryName, label, PAGE_SIZE, REQUIREMENTS, SORTS, viewConditions, typ
 import { ROW_COLUMNS, type InvestorRow } from "./rows.ts";
 
 const VIEW = "investor_search";
-const VIEW_MIGRATION = "20261227000100_investor_search_view.sql";
+const VIEW_MIGRATION = "20261228000100_investor_fit_scan.sql";
 const DB_PAGE = 1000; // Supabase returns at most 1000 rows per request
 
 /** A database error in words the owner can act on. */
@@ -140,6 +140,9 @@ export interface InvestorDetails {
   proofs: Proof[];
   /** What investor lists say: claims, not checked on the investor's website. */
   claims: Proof[];
+  /** Sentences npm run scan:fit found on its website with phrase rules, not checked by AI. */
+  scanned: Proof[];
+  scannedAt: string | null;
   siteProblem: string | null;
   fitCheckedAt: string | null;
   /** Why this investor cannot be enriched, or null. */
@@ -147,7 +150,7 @@ export interface InvestorDetails {
 }
 
 const EXTRA =
-  "focus, invests_in, last_investment, last_early_deal, sector_note, cold_investments, contact_url, portfolio_url, source_url, status, check_reason, check_evidence, checked_at, voice_evidence, fit_evidence, fit_checked_at, directory_data";
+  "focus, invests_in, last_investment, last_early_deal, sector_note, cold_investments, contact_url, portfolio_url, source_url, status, check_reason, check_evidence, checked_at, voice_evidence, fit_evidence, fit_checked_at, fit_scan, fit_scanned_at, directory_data";
 
 const POINT_LABELS: Record<string, string> = {
   stages: "Stages", ai_focus: "AI", b2b: "B2B", geo_scope: "Geography", geo_note: "Where it invests", apply_url: "Apply link",
@@ -226,6 +229,8 @@ export async function loadDetails(db: SupabaseClient, id: string): Promise<Inves
     }),
     proofs: [...quoteProofs(x.fit_evidence), ...quoteProofs(x.check_evidence), ...voiceProofs(x.voice_evidence)],
     claims: [...claim("Early stage", claims.early), ...claim("AI", claims.ai), ...claim("B2B", claims.b2b), ...claim("Geography", claims.geography)],
+    scanned: quoteProofs(x.fit_scan),
+    scannedAt: text(x.fit_scanned_at),
     siteProblem: isPlainObject(x.fit_evidence) ? text(x.fit_evidence.site_problem) : null,
     fitCheckedAt: text(x.fit_checked_at),
     noEnrich: enrichBlock(row),

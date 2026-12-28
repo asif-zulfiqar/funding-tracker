@@ -40,6 +40,7 @@ const COLUMN_CHECKS: readonly { table: TableName; columns: string; migration: st
     columns: "contact_names, verticals, check_size, leads_rounds, cold_investments, founder_notes, directory_source, directory_data",
     migration: "20261226000100",
   },
+  { table: "investors", columns: "fit_scanned_at, fit_scan", migration: "20261228000100" },
 ];
 
 let failed = false;

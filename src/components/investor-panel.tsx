@@ -111,6 +111,7 @@ export function InvestorPanel({ id, countryNames, onClose, onChanged }: Props) {
             </dl>
 
             <Proofs title="Proof" empty="No quote or deal is saved yet." items={details.proofs} />
+            {details.scanned.length > 0 && <Proofs title={`Website text (not AI-checked), read ${details.scannedAt?.slice(0, 10) ?? ""}`} empty="" items={details.scanned} />}
             {details.claims.length > 0 && <Proofs title="What investor lists say (not checked)" empty="" items={details.claims} />}
           </>
         )}

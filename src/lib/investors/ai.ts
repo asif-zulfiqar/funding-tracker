@@ -12,6 +12,7 @@ import { ModelRunner, ModelsUsedUp } from "../../../shared/lib/collect/model-run
 import { DEFAULT_MAX_TOKENS } from "../../../shared/lib/collect/usage.ts";
 import { readClaims } from "../../../shared/lib/directory/claims.ts";
 import { redactSecrets } from "../../../shared/lib/env.ts";
+import { readScan } from "../../../shared/lib/qualify/decide.ts";
 import { qualifyFirm } from "../../../shared/lib/qualify/qualify-firm.ts";
 import { saveFit } from "../../../shared/lib/qualify/store.ts";
 import { createFetcher } from "../../../shared/lib/verify/fetcher.ts";
@@ -60,17 +61,17 @@ export async function searchWithAi(db: SupabaseClient, question: string): Promis
 /** npm run qualify for one investor. Returns what happened, in one sentence. */
 export async function enrichInvestor(db: SupabaseClient, id: string): Promise<{ read: boolean; message: string }> {
   const { data, error } = await db
-    .from("investors").select("id, name, type, website, early_deal_count, directory_data, fit_status").eq("id", id).maybeSingle();
+    .from("investors").select("id, name, type, website, early_deal_count, directory_data, fit_scan, fit_status").eq("id", id).maybeSingle();
   if (error) throw new UserError(dbProblem(error));
   if (!data) throw new UserError("This investor is no longer in the database.");
-  const firm = data as { id: string; name: string; type: string | null; website: string | null; early_deal_count: number | null; directory_data: unknown; fit_status: FitStatus };
+  const firm = data as { id: string; name: string; type: string | null; website: string | null; early_deal_count: number | null; directory_data: unknown; fit_scan: unknown; fit_status: FitStatus };
   const block = enrichBlock(firm);
   if (block || !firm.website) throw new UserError(block ?? "No website is saved for this investor.");
   const runner = await createRunner(db);
   if (!runner.hasModel()) throw new ModelsUsedUp();
 
   const result = await qualifyFirm(
-    { id: firm.id, name: firm.name, website: firm.website, early_deal_count: firm.early_deal_count ?? 0, directory: readClaims(firm.directory_data) },
+    { id: firm.id, name: firm.name, website: firm.website, early_deal_count: firm.early_deal_count ?? 0, scan: readScan(firm.fit_scan), directory: readClaims(firm.directory_data) },
     {
       fetcher: createFetcher(),
       ask: async (prompt) => (await runner.call(prompt, false, { noThinking: true, timeoutMs: ENRICH_TIMEOUT_MS }, true)).answer.text,
