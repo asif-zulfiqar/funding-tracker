@@ -9,7 +9,9 @@ import { aiProblem, enrichInvestor, searchListWithAi, searchWithAi } from "@/lib
 import { hasFilters, MAX_QUESTION } from "@/lib/investors/ai-filters";
 import { loadDetails, type InvestorDetails } from "@/lib/investors/data";
 import { viewHref } from "@/lib/investors/filters";
+import { loadRecord } from "@/lib/master/data";
 import * as master from "@/lib/master/lists";
+import type { MasterRow } from "@/lib/master/rows";
 
 const LOGGED_OUT = "Your login has ended. Please reload the page and log in again.";
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -52,6 +54,22 @@ export async function investorDetails(id: unknown): Promise<DetailsResult> {
   try {
     const details = await loadDetails(session.db, id);
     return details ? { ok: true, details } : { ok: false, problem: "This investor is no longer in the database." };
+  } catch (error) {
+    return { ok: false, problem: (error as Error).message };
+  }
+}
+
+export type RecordResult = { ok: true; row: MasterRow } | { ok: false; problem: string };
+
+/** Every column of one record, for the side panel of the "All" tab. */
+export async function masterRecord(list: unknown, id: unknown): Promise<RecordResult> {
+  const session = await getSession();
+  if (!session) return { ok: false, problem: LOGGED_OUT };
+  const own = master.RECORD_LISTS.find((key) => key === list);
+  if (!own || typeof id !== "number" || !Number.isSafeInteger(id)) return { ok: false, problem: "Unknown record." };
+  try {
+    const row = await loadRecord(session.db, own, id);
+    return row ? { ok: true, row } : { ok: false, problem: "This record is no longer in the database." };
   } catch (error) {
     return { ok: false, problem: (error as Error).message };
   }

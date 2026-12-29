@@ -55,17 +55,15 @@ async function loadTab({ db }: Session, tab: Tab, params: URLSearchParams) {
 
 function Tabs({ open, counts }: { open: Tab; counts: Record<Tab, number | null> }) {
   const number = (n: number | null) => (n === null ? "–" : n.toLocaleString("en-US"));
-  const lists = LIST_KEYS.map((key) => counts[key]);
-  const total = lists.some((n) => n === null) ? null : lists.reduce<number>((sum, n) => sum + (n ?? 0), 0);
   const tabs: { key: Tab; label: string }[] = [...LIST_KEYS.map((key) => ({ key, label: LISTS[key].tab })), { key: "checked", label: "AI-checked" }];
   return (
     <div className="flex flex-col gap-3">
-      <p><strong className="text-2xl font-semibold tabular-nums">{number(total)}</strong> <span className="text-sm text-muted">records in all lists</span></p>
+      <p><strong className="text-2xl font-semibold tabular-nums">{number(counts.all)}</strong> <span className="text-sm text-muted">records in all lists</span></p>
       <nav aria-label="Lists" className="flex gap-1 overflow-x-auto border-b border-line">
         {tabs.map(({ key, label }) => (
           <Link
             key={key}
-            href={key === "investors" ? "/" : `/?tab=${key}`}
+            href={key === "all" ? "/" : `/?tab=${key}`}
             scroll={false}
             aria-current={key === open ? "page" : undefined}
             className={`border-b-2 px-3 py-2 text-sm whitespace-nowrap ${key === open ? "border-accent font-medium" : "border-transparent text-muted hover:text-foreground"}`}

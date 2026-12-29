@@ -31,15 +31,20 @@ export function mailUrl(text: string): string | null {
   return /^[a-z0-9._+-]+@[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(text) ? `mailto:${text}` : null;
 }
 
+/** A plain domain name such as "0x.org" as an https address, or null. */
+export function domainUrl(text: string): string | null {
+  return text.length <= 253 && /^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/i.test(text) ? webUrl(`https://${text}`) : null;
+}
+
 export interface Part {
   text: string;
   href: string | null;
 }
 
-/** A link or email cell can hold several values, separated by ";" . */
-export function linkParts(value: string, kind: "url" | "email"): Part[] {
+/** A link or email cell can hold several values, separated by ";". bare: plain domain names are links too. */
+export function linkParts(value: string, kind: "url" | "email", bare = false): Part[] {
   const split = kind === "email" ? /[;,\s]+/ : /\s*;\s+|\s+;\s*|\s+/;
-  return value.split(split).filter(Boolean).map((text) => ({ text, href: kind === "email" ? mailUrl(text) : webUrl(text) }));
+  return value.split(split).filter(Boolean).map((text) => ({ text, href: kind === "email" ? mailUrl(text) : (webUrl(text) ?? (bare ? domainUrl(text) : null)) }));
 }
 
 /**

@@ -2,7 +2,7 @@
 
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { LIST_KEYS, LISTS, masterConditions, masterOrder, PAGE_SIZE, readMenus, type ListKey, type MasterView, type Menus, type Tab } from "./lists.ts";
+import { LISTS, masterConditions, masterOrder, PAGE_SIZE, readMenus, RECORD_LISTS, type ListKey, type MasterView, type Menus, type RecordList, type Tab } from "./lists.ts";
 import { masterCsv, type MasterRow } from "./rows.ts";
 
 const EXPORT_PAGE = 1000; // Supabase returns at most 1000 rows per request
@@ -10,38 +10,49 @@ const EXPORT_PAGE = 1000; // Supabase returns at most 1000 rows per request
 /** A database error in words the owner can act on. */
 export function masterProblem(error: { message: string; code?: string }): string {
   if (["PGRST205", "PGRST202", "42P01", "42883"].includes(error.code ?? "")) {
-    return "The master lists are not ready. Run the migrations 20261229000100_master_lists.sql and 20261229000200_master_search.sql in Supabase.";
+    return "The master lists are not ready. Run the migrations 20261229000100_master_lists.sql, 20261229000200_master_search.sql and 20261229000300_master_all.sql in Supabase, in that order.";
   }
   return `The database did not answer as expected: ${error.message || error.code || "no connection"}`;
 }
 
-/** Rows per tab; null when a table could not be counted. */
+/** Rows per tab ("all" is the four lists together); null when a table could not be counted. */
 export async function loadTabCounts(db: SupabaseClient): Promise<Record<Tab, number | null>> {
   const count = async (table: string) => {
     const { count: n, error } = await db.from(table).select("id", { count: "exact", head: true });
     return error ? null : n;
   };
-  const [checked, ...lists] = await Promise.all([count("investors"), ...LIST_KEYS.map((key) => count(LISTS[key].table))]);
-  return { ...(Object.fromEntries(LIST_KEYS.map((key, i) => [key, lists[i]])) as Record<ListKey, number | null>), checked };
+  const [checked, ...lists] = await Promise.all([count("investors"), ...RECORD_LISTS.map((key) => count(LISTS[key].table))]);
+  const all = lists.reduce<number | null>((sum, n) => (sum === null || n === null ? null : sum + n), 0);
+  return { ...(Object.fromEntries(RECORD_LISTS.map((key, i) => [key, lists[i]])) as Record<RecordList, number | null>), all, checked };
 }
 
 export async function loadMenus(db: SupabaseClient, list: ListKey): Promise<Menus> {
-  const { data, error } = await db.rpc("master_menus", { list });
+  const { data, error } = await (list === "all" ? db.rpc("master_all_menus") : db.rpc("master_menus", { list }));
   if (error) throw new Error(masterProblem(error));
   return readMenus(data);
 }
 
+/** The columns to read. A row of "All" is known by its source_table and source_id. */
+const columnsOf = (list: ListKey): string => [...(list === "all" ? [] : ["id"]), ...LISTS[list].columns.map((col) => col.key)].join(", ");
+
+/** One record with every column of its own list, or null when it is gone. */
+export async function loadRecord(db: SupabaseClient, list: RecordList, id: number): Promise<MasterRow | null> {
+  const { data, error } = await db.from(LISTS[list].table).select(columnsOf(list)).eq("id", id).maybeSingle();
+  if (error) throw new Error(masterProblem(error));
+  return data as unknown as MasterRow | null;
+}
+
 function rowsQuery(db: SupabaseClient, view: MasterView, count: boolean) {
   const list = LISTS[view.list];
-  let query = db.from(list.view).select(["id", ...list.columns.map((col) => col.key)].join(", "), count ? { count: "exact" } : {});
-  for (const c of masterConditions(view)) query = query.filter(c.column, c.operator, c.value);
+  let query = db.from(list.view).select(columnsOf(view.list), count ? { count: "exact" } : {});
+  for (const c of masterConditions(view)) query = "or" in c ? query.or(c.or) : query.filter(c.column, c.operator, c.value);
   for (const o of masterOrder(view)) query = query.order(o.column, { ascending: o.ascending, nullsFirst: false });
   return query;
 }
 
 export interface MasterData {
   view: MasterView;
-  /** Whole rows: the side panel needs no second request. */
+  /** Whole rows: the side panel needs no second request, except on "All". */
   rows: MasterRow[];
   matches: number;
   menus: Menus;

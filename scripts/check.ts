@@ -45,7 +45,7 @@ const COLUMN_CHECKS: readonly { table: TableName; columns: string; migration: st
 
 // The master lists (npm run import:master) and the views the dashboard reads them through.
 const MASTER_TABLES = ["all_investors", "all_people", "all_companies", "all_programs"] as const;
-const MASTER_VIEWS = ["master_investors", "master_people", "master_companies", "master_programs"] as const;
+const MASTER_VIEWS = ["master_investors", "master_people", "master_companies", "master_programs", "master_all"] as const;
 
 let failed = false;
 const ok = (msg: string) => console.log(`  OK    ${msg}`);
@@ -155,12 +155,13 @@ for (const table of MASTER_TABLES) {
   else if (error) fail(`${table}: ${error.message || error.code}. Run migration 20261229000100.`);
   else fail(`${table} is open to anonymous visitors; run migration 20261229000100 again`);
 }
-for (const name of [...MASTER_VIEWS, "master_menus"] as const) {
+for (const name of [...MASTER_VIEWS, "master_menus", "master_all_menus"] as const) {
+  const migration = name.startsWith("master_all") ? "20261229000300" : "20261229000200";
   // Logged-in users only, so "permission denied" also shows that it exists.
-  const { error } = name === "master_menus" ? await anon.rpc(name, { list: "programs" }) : await anon.from(name).select("id").limit(1);
+  const { error } = name === "master_menus" ? await anon.rpc(name, { list: "programs" }) : name === "master_all_menus" ? await anon.rpc(name) : await anon.from(name).select("id").limit(1);
   if (error?.code === "42501") ok(`${name} (dashboard) exists and is blocked`);
-  else if (error) fail(`${name}: ${error.message || error.code}. Run migration 20261229000200.`);
-  else fail(`${name} is open to anonymous visitors; run migration 20261229000200 again`);
+  else if (error) fail(`${name}: ${error.message || error.code}. Run migration ${migration}.`);
+  else fail(`${name} is open to anonymous visitors; run migration ${migration} again`);
 }
 
 console.log(failed ? "\nCheck failed.\n" : "\nAll checks passed.\n");

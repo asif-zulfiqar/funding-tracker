@@ -102,7 +102,8 @@ The SQL files in `supabase/migrations` must be run in name order, once each.
     click **Run**.
 12. Open a new query, paste `supabase/migrations/20261229000100_master_lists.sql` and click **Run**.
 13. Open a new query, paste `supabase/migrations/20261229000200_master_search.sql` and click **Run**.
-14. Run `npm run check`. Every line should show `OK`.
+14. Open a new query, paste `supabase/migrations/20261229000300_master_all.sql` and click **Run**.
+15. Run `npm run check`. Every line should show `OK`.
 
 The first file creates the tables. The second turns on row level security: logged-in users can
 read and edit every table, and anonymous visitors get nothing. The third adds investor details
@@ -119,8 +120,11 @@ The ninth adds the view `investor_search`, which the dashboard reads: logged-in 
 adds `fit_scanned_at` and `fit_scan` (what `npm run scan:fit` finds) and updates the view to use them.
 The eleventh adds the four master tables (`all_investors`, `all_people`, `all_companies`, `all_programs`),
 which logged-in users can only read. The twelfth adds their search indexes, one read-only view per table and
-the function `master_menus` (menu values with counts); it changes no data. Both are safe to run twice, and
-the dashboard's list tabs need both.
+the function `master_menus` (menu values with counts); it changes no data. The thirteenth adds
+the view `master_all`, which joins the four tables for the **All** tab, its menu function `master_all_menus` and
+two small indexes. The dashboard's list tabs need all three. Each is safe to run twice, with one exception: once
+the thirteenth has run, the twelfth stops with an error and changes nothing. To run it again, first run
+`drop view public.master_all cascade;`, then the twelfth, then the thirteenth.
 Run the tenth before you use or deploy the code of this step: `qualify`, `stats`, the exports and the dashboard need it.
 
 ## Collect data
@@ -543,16 +547,26 @@ at its first step.
 
 ## Dashboard
 
-One page behind a login, with five tabs. The tab, filters, sorting and page number are in the URL. Above the
+One page behind a login, with six tabs. The tab, filters, sorting and page number are in the URL. Above the
 tabs is the number of records in the four master lists together.
 
 | Tab | Data | Filters |
 | --- | --- | --- |
-| **Investors** (opens first) | `all_investors` | category, country, stage, sector, fit status, has website, has email, source |
+| **All** (opens first) | the four lists below as one | record type, country, category, has website, has email |
+| **Investors** | `all_investors` | category, country, stage, sector, fit status, has website, has email, source |
 | **People & Angels** | `all_people` | category, country, firm, stage, has LinkedIn, has email, source |
 | **Funded Companies** | `all_companies` | country, sector, latest round, latest date, total raised, investor name, source |
 | **Grants & Credits** | `all_programs` | type, where available, has deadline, source |
 | **AI-checked** | `investors` | see [below](#the-ai-checked-tab) |
+
+### The All tab
+
+- One row for every record of the four lists. Its search box looks in name, firm or provider, website, email and sectors.
+- Click a row for every detail its own list has. To filter by stage, amount or date, use the list's own tab.
+- The programs list has no country column, so programs are under "Not stated" in the country menu. Use **Where
+  available** on Grants & Credits instead. Companies have no category.
+- Records found in most sources come first. The amount column holds a check size, the latest funding in USD, or the
+  offer, so it cannot be sorted.
 
 ### The four list tabs
 
@@ -569,7 +583,8 @@ tabs is the number of records in the four master lists together.
   cannot be read, the download fails instead of ending early.
 - **Ask with AI** sets the filters of the open tab. Only the question and that tab's allowed filters are sent;
   code checks every returned value.
-- Only http and https links can be clicked. Emails open your mail app.
+- Only http and https links can be clicked. A program link saved as a plain domain name ("example.org") opens with
+  https://, here and on All. Emails open your mail app.
 
 ### The AI-checked tab
 

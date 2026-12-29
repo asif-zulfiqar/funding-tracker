@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { buildMasterPrompt, readMasterAnswer } from "./ai-filters.ts";
-import { LIST_KEYS, LISTS, masterChips, masterConditions, masterHref, masterOrder, parseMaster, parseTab, readMenus, type ListKey } from "./lists.ts";
-import { cellText, linkParts, mailUrl, masterCsv, webUrl, type MasterRow } from "./rows.ts";
+import { LISTS, masterChips, masterConditions, masterHref, masterOrder, parseMaster, parseTab, readMenus, RECORD_LISTS, recordOf, type ListKey } from "./lists.ts";
+import { cellText, domainUrl, linkParts, mailUrl, masterCsv, webUrl, type MasterRow } from "./rows.ts";
 
 const parse = (list: ListKey, query: string) => parseMaster(list, new URLSearchParams(query));
 const MENUS = readMenus({
@@ -12,14 +12,14 @@ const MENUS = readMenus({
 });
 const ask = (list: ListKey, answer: unknown, question: string) => readMasterAnswer(list, typeof answer === "string" ? answer : JSON.stringify(answer), question, MENUS);
 
-test("the tab: Investors unless the URL names another one", () => {
-  assert.deepEqual([null, "people", "checked", "nope", "constructor"].map(parseTab), ["investors", "people", "checked", "investors", "investors"]);
+test("the tab: All unless the URL names another one", () => {
+  assert.deepEqual([null, "people", "checked", "nope", "constructor"].map(parseTab), ["all", "people", "checked", "all", "all"]);
 });
 
 test("every column and filter exists in the migrations", () => {
   const sql = ["20261229000100_master_lists.sql", "20261229000200_master_search.sql"]
     .map((f) => readFileSync(new URL(`../../../supabase/migrations/${f}`, import.meta.url), "utf8"));
-  for (const key of LIST_KEYS) {
+  for (const key of RECORD_LISTS) {
     const list = LISTS[key];
     const table = sql[0].split(`create table if not exists public.${list.table} (`)[1].split("\n);")[0];
     const names = [...table.matchAll(/^ {2}(\w+) /gm)].map((m) => m[1]);
@@ -32,13 +32,50 @@ test("every column and filter exists in the migrations", () => {
   }
 });
 
+test("All: every column is in its view, and each row names its own list", () => {
+  const sql = readFileSync(new URL("../../../supabase/migrations/20261229000300_master_all.sql", import.meta.url), "utf8");
+  const first = sql.split("create view public.master_all ")[1].split("union all")[0];
+  const known = [...first.matchAll(/ as (\w+)|\bi\.(\w+)(?=,)/g)].map((m) => m[1] ?? m[2]);
+  const { columns, filters, order } = LISTS.all;
+  const used = [...columns.map((c) => c.key), ...filters.flatMap((f) => (f.kind === "yesno" ? [f.yes.column, f.no.column] : [f.column])), "search_text", "match_text"];
+  for (const column of used) assert.ok(known.includes(column), column);
+  assert.deepEqual(order.slice(-2).map((o) => o.column), ["source_table", "source_id"]);
+  for (const key of RECORD_LISTS) {
+    assert.ok(sql.includes(`'${LISTS[key].table}'::text`), key);
+    assert.deepEqual(recordOf("all", { source_table: LISTS[key].table, source_id: 7 }), { list: key, id: 7 });
+  }
+  assert.deepEqual(recordOf("people", { id: 3 }), { list: "people", id: 3 });
+  assert.equal(recordOf("all", { source_table: "investors", source_id: 7 }), null);
+});
+
+test("All: filters, and a search that also looks in sectors", () => {
+  assert.deepEqual(masterConditions(parse("all", 'q=AI "x\\,y)&record=Person / Angel&country=Freedonia&category=Grant&email=yes')), [
+    { or: 'and(search_text.imatch."\\\\mAI\\\\M",match_text.imatch."\\\\mAI\\\\M"),sectors.imatch."\\\\mAI\\\\M"' },
+    { or: ["search_text", "match_text", "sectors"].map((c) => `${c}.ilike."%\\"x\\\\\\\\,y)%"`).join(",").replace(/^(.*),(sectors.*)$/, "and($1),$2") },
+    { column: "record_type", operator: "in", value: '("Person / Angel")' },
+    { column: "country_key", operator: "in", value: '("Freedonia")' },
+    { column: "category_list", operator: "ov", value: '{"Grant"}' },
+    { column: "emails", operator: "not.is", value: "null" },
+  ]);
+  assert.deepEqual([parse("all", "sort=amount").sort, parse("all", "sort=record_type").sort], [null, "record_type"]);
+  assert.equal(masterHref(parse("all", "record=Investor&stage=Seed")), "/?record=Investor");
+});
+
+test("All: the AI answer is checked against its own filters", () => {
+  const menus = readMenus({ record: [["Investor", 2], ["Person / Angel", 1]], country: [["Freedonia", 5]] });
+  const r = readMasterAnswer("all", JSON.stringify({ filters: { record: ["Person / Angel", "Robot"], country: ["Freedonia"], stage: ["Seed"] } }), "angels in Freedonia", menus);
+  assert.equal(masterHref(r!.view), "/?record=Person+%2F+Angel&country=Freedonia");
+  assert.deepEqual(r!.notUsed, ["Record type: Robot", 'unknown filter "stage"']);
+});
+
 test("only allowed values are kept from the URL, and a view survives the trip", () => {
   const v = parse("companies", "tab=companies&country=Freedonia&country=Freedonia&from=2026-02-30&to=2026-12-31&min=5e9&max=1000000&category=x&sector=" + "a".repeat(61) + "&sort=id&page=-1");
   assert.deepEqual(v.values, { country: ["Freedonia"], to: ["2026-12-31"], max: ["1000000"] });
   assert.deepEqual([v.sort, v.page], [null, 1]);
   const url = "/?tab=people&q=ann&category=Angel+investor&stage=Seed&email=yes&firm=acme+fund&sort=name&dir=desc&page=3";
   assert.equal(masterHref(parse("people", url.slice(2))), url);
-  assert.equal(masterHref(parse("investors", "")), "/");
+  assert.equal(masterHref(parse("all", "")), "/");
+  assert.equal(masterHref(parse("investors", "")), "/?tab=investors");
   assert.equal(parse("investors", `q=${"b".repeat(80)}`).q.length, 60);
 });
 
@@ -112,6 +149,9 @@ test("the prompt holds the question as data and only this tab's filters", () => 
 test("links: only http and https, and plain email addresses", () => {
   assert.equal(webUrl("https://example.com/a?b=1"), "https://example.com/a?b=1");
   for (const bad of ["javascript:alert(1)", "example.com", "//example.com", "data:text/html,x", 'https://x.com/"onclick', "https://user:pw@example.com"]) assert.equal(webUrl(bad), null, bad);
+  assert.equal(domainUrl("0x.example"), "https://0x.example/");
+  for (const bad of ["a@b.example", "javascript:alert(1)", "b.example/path", "localhost", "1.2.3.4", "-a.example", "Not listed", "x..example"]) assert.equal(domainUrl(bad), null, bad);
+  assert.deepEqual(linkParts("b.example ; javascript:x", "url", true).map((p) => p.href), ["https://b.example/", null]);
   assert.equal(mailUrl("a.b+c@example.com"), "mailto:a.b+c@example.com");
   for (const bad of ["a@example.com?bcc=b@example.com", "a@b", "x"]) assert.equal(mailUrl(bad), null, bad);
   assert.deepEqual(linkParts("https://a.example ; b.example", "url"), [{ text: "https://a.example", href: "https://a.example/" }, { text: "b.example", href: null }]);

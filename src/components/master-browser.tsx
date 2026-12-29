@@ -5,12 +5,13 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useOptimistic, useRef, useState, useTransition, type FormEvent } from "react";
+import { masterRecord } from "@/app/actions";
 import type { Option } from "@/lib/investors/filters";
 import {
-  emptyView, hasFilters, isMulti, linkColumns, LISTS, masterChips, masterHref, MAX_TEXT, PAGE_SIZE, parseMaster, withValues,
-  type Column, type Filter, type List, type MasterView, type Menus,
+  canSort, emptyView, hasFilters, isMulti, linkColumns, LISTS, masterChips, masterHref, MAX_TEXT, PAGE_SIZE, parseMaster, recordOf, withValues,
+  type Column, type Filter, type List, type ListKey, type MasterView, type Menus, type RecordList,
 } from "@/lib/master/lists";
-import { cellText, linkParts, webUrl, type MasterRow } from "@/lib/master/rows";
+import { cellText, linkParts, type MasterRow } from "@/lib/master/rows";
 import { AiBox } from "./ai-box";
 import { FilterMenu } from "./filter-menu";
 import { Value } from "./investor-table";
@@ -24,6 +25,7 @@ interface Props {
 
 const number = (n: number) => n.toLocaleString("en-US");
 const YES_NO: Option[] = [{ value: "yes", label: "Yes" }, { value: "no", label: "No" }];
+const rowKey = (list: ListKey, row: MasterRow) => { const own = recordOf(list, row); return own ? `${own.list}:${own.id}` : row.name; };
 const columnOf = (list: List, key: string) => list.columns.find((col) => col.key === key) as Column;
 
 export function MasterBrowser({ view: loaded, rows, matches, menus }: Props) {
@@ -33,6 +35,7 @@ export function MasterBrowser({ view: loaded, rows, matches, menus }: Props) {
   // The chosen filters show at once, so several can be ticked while the rows still load.
   const [view, setView] = useOptimistic(loaded);
   const list = LISTS[view.list];
+  const opened = open && recordOf(loaded.list, open);
   const go = (next: MasterView | string) =>
     startLoading(() => {
       const href = typeof next === "string" ? next : masterHref(next);
@@ -99,7 +102,7 @@ export function MasterBrowser({ view: loaded, rows, matches, menus }: Props) {
         )}
       </section>
 
-      {open && <Panel key={open.id} list={list} row={open} onClose={() => setOpen(null)} />}
+      {open && opened && <Panel key={rowKey(loaded.list, open)} {...opened} name={open.name} loaded={loaded.list === "all" ? null : open} onClose={() => setOpen(null)} />}
     </>
   );
 }
@@ -123,7 +126,7 @@ function TypedFilters({ view, onSearch }: { view: MasterView; onSearch: (view: M
         <input name="q" type="search" defaultValue={view.q} maxLength={MAX_TEXT} aria-label={searches} placeholder={searches} className="field" />
         <button type="submit" className="btn">Search</button>
       </div>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+      {typedFilters(view).length > 0 && <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
         {typedFilters(view).map((f) => (
           <label key={f.key} className="flex flex-col gap-1 text-xs text-muted">
             {f.label}
@@ -135,14 +138,14 @@ function TypedFilters({ view, onSearch }: { view: MasterView; onSearch: (view: M
             />
           </label>
         ))}
-      </div>
+      </div>}
     </form>
   );
 }
 
 function Links({ row, list }: { row: MasterRow; list: List }) {
   const links = linkColumns(list).flatMap((col) => {
-    const url = webUrl(linkParts(cellText(row, col) ?? "", "url")[0]?.text ?? "");
+    const url = linkParts(cellText(row, col) ?? "", "url", col.bare)[0]?.href;
     return url ? [{ label: col.label, url }] : [];
   });
   if (links.length === 0) return <span className="text-muted">None</span>;
@@ -160,15 +163,17 @@ function Table({ list, rows, view, onSort, onOpen }: { list: List; rows: MasterR
   const under = (r: MasterRow) => { const text = r[list.under]; return text ? <span className="line-clamp-2 text-xs text-muted">{text}</span> : null; };
   return (
     <>
-      <div className="hidden overflow-x-auto rounded-lg border border-line bg-surface md:block">
+      <div className="relative hidden overflow-x-auto rounded-lg border border-line bg-surface md:block">
         <table className="w-full min-w-[1150px] text-left text-sm">
           <thead className="border-b border-line text-xs text-muted">
             <tr>
               {[columnOf(list, "name"), ...shown].map((col) => (
                 <th key={col.key} scope="col" aria-sort={view.sort === col.key ? (view.desc ? "descending" : "ascending") : undefined} className="px-3 py-2 font-medium whitespace-nowrap">
-                  <button type="button" onClick={() => onSort(col)} className="cursor-pointer hover:text-foreground">
-                    {col.label} <span aria-hidden>{view.sort === col.key ? (view.desc ? "↓" : "↑") : "↕"}</span>
-                  </button>
+                  {canSort(list, col.key) ? (
+                    <button type="button" onClick={() => onSort(col)} className="cursor-pointer hover:text-foreground">
+                      {col.label} <span aria-hidden>{view.sort === col.key ? (view.desc ? "↓" : "↑") : "↕"}</span>
+                    </button>
+                  ) : col.label}
                 </th>
               ))}
               <th scope="col" className="px-3 py-2 font-medium">Links</th>
@@ -176,7 +181,7 @@ function Table({ list, rows, view, onSort, onOpen }: { list: List; rows: MasterR
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.id} onClick={() => onOpen(r)} className="on-soft-hover cursor-pointer border-b border-line align-top last:border-0 hover:bg-accent-soft">
+              <tr key={rowKey(view.list, r)} onClick={() => onOpen(r)} className="on-soft-hover cursor-pointer border-b border-line align-top last:border-0 hover:bg-accent-soft">
                 <td className="max-w-60 px-3 py-2.5">
                   <button type="button" className="cursor-pointer text-left font-medium [overflow-wrap:anywhere] hover:underline">{r.name}</button>
                   {under(r)}
@@ -193,7 +198,7 @@ function Table({ list, rows, view, onSort, onOpen }: { list: List; rows: MasterR
 
       <ul className="flex flex-col gap-3 md:hidden">
         {rows.map((r) => (
-          <li key={r.id} onClick={() => onOpen(r)} className="cursor-pointer rounded-lg border border-line bg-surface p-4 text-sm">
+          <li key={rowKey(view.list, r)} onClick={() => onOpen(r)} className="cursor-pointer rounded-lg border border-line bg-surface p-4 text-sm">
             <button type="button" className="text-left text-base font-medium [overflow-wrap:anywhere]">{r.name}</button>
             {under(r)}
             <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 [&_dt]:text-muted">
@@ -211,10 +216,27 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
   return <><dt>{label}</dt><dd>{children}</dd></>;
 }
 
-/** Every column of the row that has a value. */
-function Panel({ list, row, onClose }: { list: List; row: MasterRow; onClose: () => void }) {
+/** Every column of the record that has a value. loaded null: the row is read from its own list first. */
+function Panel({ list: key, id, name, loaded, onClose }: { list: RecordList; id: number; name: string; loaded: MasterRow | null; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const [row, setRow] = useState(loaded);
+  const [problem, setProblem] = useState<string | null>(null);
+  const list = LISTS[key];
   useEffect(() => dialog.current?.showModal(), []);
+  useEffect(() => {
+    if (loaded) return;
+    let current = true;
+    masterRecord(key, id)
+      .then((r) => {
+        if (!current) return;
+        if (r.ok) setRow(r.row);
+        else setProblem(r.problem);
+      })
+      .catch(() => current && setProblem("The server did not answer. Please try again."));
+    return () => {
+      current = false;
+    };
+  }, [key, id, loaded]);
   return (
     <dialog
       ref={dialog}
@@ -225,25 +247,27 @@ function Panel({ list, row, onClose }: { list: List; row: MasterRow; onClose: ()
     >
       <div className="flex min-h-full flex-col gap-6 p-5 text-sm">
         <div className="flex items-start justify-between gap-4">
-          <h2 id="panel-title" className="min-w-0 text-xl font-semibold [overflow-wrap:anywhere]">{row.name}</h2>
+          <h2 id="panel-title" className="min-w-0 text-xl font-semibold [overflow-wrap:anywhere]">{name}</h2>
           <button type="button" className="btn" onClick={() => dialog.current?.close()}>Close</button>
         </div>
-        <dl className="grid grid-cols-[9rem_1fr] gap-x-4 gap-y-2 [&_dd]:[overflow-wrap:anywhere] [&_dt]:text-muted">
+        {problem && <p role="alert" className="text-bad">{problem}</p>}
+        {!row && !problem && <div role="status" className="h-64 animate-pulse rounded-lg bg-accent-soft"><span className="sr-only">Loading…</span></div>}
+        {row && <dl className="grid grid-cols-[9rem_1fr] gap-x-4 gap-y-2 [&_dd]:[overflow-wrap:anywhere] [&_dt]:text-muted">
           {list.columns.filter((col) => col.key !== "name").map((col) => {
             const text = cellText(row, col);
             if (text === null) return null;
-            return <Fact key={col.key} label={col.label}>{col.kind === "url" || col.kind === "email" ? <Parts text={text} kind={col.kind} /> : <span className="whitespace-pre-line">{text}</span>}</Fact>;
+            return <Fact key={col.key} label={col.label}>{col.kind === "url" || col.kind === "email" ? <Parts text={text} kind={col.kind} bare={col.bare} /> : <span className="whitespace-pre-line">{text}</span>}</Fact>;
           })}
-        </dl>
+        </dl>}
       </div>
     </dialog>
   );
 }
 
-function Parts({ text, kind }: { text: string; kind: "url" | "email" }) {
+function Parts({ text, kind, bare }: { text: string; kind: "url" | "email"; bare?: boolean }) {
   return (
     <span className="flex flex-col gap-1">
-      {linkParts(text, kind).map((p, i) =>
+      {linkParts(text, kind, bare).map((p, i) =>
         p.href === null ? <span key={i}>{p.text}</span> : <a key={i} href={p.href} {...(kind === "url" ? { target: "_blank", rel: "noopener noreferrer" } : {})} className="link">{p.text}</a>,
       )}
     </span>

@@ -1,6 +1,7 @@
-// The four master lists on the dashboard: their columns, filters and default order, reading the
+// The four master lists on the dashboard, and "All", which joins them: their columns, filters and default order, reading the
 // filters from the URL and writing them back, and the database conditions they become. Pure, so
-// it can be tested. The views are in supabase/migrations/20261229000200_master_search.sql.
+// it can be tested. The views are in supabase/migrations/20261229000200_master_search.sql
+// and 20261229000300_master_all.sql.
 
 export const NOT_STATED = "Not stated";
 export const PAGE_SIZE = 50;
@@ -10,13 +11,15 @@ const MAX_VALUES = 60;
 const MAX_MENU_VALUE = 200;
 const MAX_AMOUNT = 1e15;
 
-export type ListKey = "investors" | "people" | "companies" | "programs";
+export type RecordList = "investors" | "people" | "companies" | "programs";
+export type ListKey = "all" | RecordList;
 /** "checked" is the AI-checked page (src/lib/investors). */
 export type Tab = ListKey | "checked";
-export const LIST_KEYS: readonly ListKey[] = ["investors", "people", "companies", "programs"];
+export const RECORD_LISTS: readonly RecordList[] = ["investors", "people", "companies", "programs"];
+export const LIST_KEYS: readonly ListKey[] = ["all", ...RECORD_LISTS];
 
 export function parseTab(value: string | null): Tab {
-  return value === "checked" || LIST_KEYS.includes(value as ListKey) ? (value as Tab) : "investors";
+  return value === "checked" || LIST_KEYS.includes(value as ListKey) ? (value as Tab) : "all";
 }
 
 /**
@@ -26,7 +29,7 @@ export function parseTab(value: string | null): Tab {
  */
 export type Filter = { key: string; label: string } & (
   | { kind: "menu"; column: string; list?: true }
-  | { kind: "yesno"; yes: Condition; no: Condition }
+  | { kind: "yesno"; yes: ColumnCondition; no: ColumnCondition }
   | { kind: "text"; column: string }
   | { kind: "date" | "amount"; column: string; operator: "gte" | "lte" }
 );
@@ -36,6 +39,8 @@ export interface Column {
   key: string;
   label: string;
   kind?: ColumnKind;
+  /** url: a plain domain name, saved without https://, is a link too. */
+  bare?: true;
 }
 
 export interface Order {
@@ -55,14 +60,19 @@ export interface List {
   filters: readonly Filter[];
   /** Every column of the table, in the order of the side panel and the CSV. */
   columns: readonly Column[];
-  /** Columns shown in the table after the name; all of them can be sorted. */
+  /** Columns shown in the table after the name; all of them can be sorted, except unsorted. */
   shown: readonly string[];
+  unsorted?: readonly string[];
+  /** The search box looks in match_text and sectors; search_text only makes that quick. */
+  searchesSectors?: true;
   /** Shown in small text under the name. */
   under: string;
   order: readonly Order[];
 }
 
-export type Condition = { column: string; operator: string; value: string };
+/** One condition: a single column filter, or a PostgREST "or" list. All must hold. */
+export type ColumnCondition = { column: string; operator: string; value: string };
+export type Condition = ColumnCondition | { or: string };
 
 const filled = (key: string, label: string, column: string): Filter => ({
   key, label, kind: "yesno",
@@ -82,6 +92,23 @@ const END: Column[] = [c("notes", "Notes"), c("sources", "Sources"), c("times_fo
 const MOST_FOUND: Order[] = [{ column: "times_found", desc: true }, { column: "name" }, { column: "id" }];
 
 export const LISTS: Record<ListKey, List> = {
+  all: {
+    tab: "All", one: "record matches", many: "records match", table: "master_all", view: "master_all",
+    searches: "Search name, firm or provider, website, email or sector",
+    aiExample: "angel investors in the United Kingdom with an email",
+    filters: [
+      { key: "record", label: "Record type", kind: "menu", column: "record_type" }, COUNTRY, { ...CATEGORY, column: "category_list", list: true },
+      filled("website", "Has website", "website"), EMAIL,
+    ],
+    columns: [
+      c("record_type", "Record type"), NAME, c("category", "Category"), c("firm", "Firm or provider"), { ...c("website", "Website", "url"), bare: true }, c("emails", "Emails", "email"),
+      c("linkedin", "LinkedIn", "url"), c("country", "Country"), c("stage", "Stage or latest round"), c("sectors", "Sectors"), c("amount", "Check size, funding or offer"),
+      c("fit_status", "Fit status"), c("sources", "Sources"), c("times_found", "Times found", "number"), c("source_table", "Source table"), c("source_id", "Source id"),
+    ],
+    // The amounts are texts of different kinds: an order would mean nothing.
+    shown: ["record_type", "category", "firm", "country", "stage", "sectors", "amount", "fit_status", "times_found"], unsorted: ["amount"], under: "emails", searchesSectors: true,
+    order: [{ column: "times_found", desc: true }, { column: "name" }, { column: "source_table" }, { column: "source_id" }],
+  },
   investors: {
     tab: "Investors", one: "investor matches", many: "investors match", table: "all_investors", view: "master_investors",
     searches: "Search name, other names, website, contact person or email",
@@ -143,12 +170,21 @@ export const LISTS: Record<ListKey, List> = {
     ],
     columns: [
       NAME, c("provider", "Provider"), c("type", "Type"), c("offer", "Offer"), c("value_usd", "Value (USD)"), c("who_can_apply", "Who can apply"), c("where_available", "Where available"),
-      c("deadline", "Deadline"), c("equity_taken", "Equity taken"), c("link", "Link", "url"), ...END,
+      c("deadline", "Deadline"), c("equity_taken", "Equity taken"), { ...c("link", "Link", "url"), bare: true }, ...END,
     ],
     shown: ["type", "offer", "value_usd", "where_available", "deadline", "equity_taken"], under: "provider",
     order: [{ column: "type" }, { column: "name" }, { column: "id" }],
   },
 };
+
+export const canSort = (list: List, column: string): boolean => column === "name" || (list.shown.includes(column) && !list.unsorted?.includes(column));
+
+/** The list and id a row comes from: its own list, or on "All" the one it names. */
+export function recordOf(list: ListKey, row: Record<string, unknown>): { list: RecordList; id: number } | null {
+  if (list !== "all") return { list, id: Number(row.id) };
+  const own = RECORD_LISTS.find((key) => LISTS[key].table === row.source_table);
+  return own ? { list: own, id: Number(row.source_id) } : null;
+}
 
 /** The columns whose web links are shown in the table. */
 export const linkColumns = (list: List): Column[] => list.columns.filter((col) => col.kind === "url" && col.key !== "other_websites");
@@ -194,7 +230,7 @@ export function parseMaster(list: ListKey, params: URLSearchParams): MasterView 
     if (values.length > 0) view.values[f.key] = values;
   }
   const sort = params.get("sort");
-  if (sort === "name" || (sort !== null && LISTS[list].shown.includes(sort))) {
+  if (sort !== null && canSort(LISTS[list], sort)) {
     view.sort = sort;
     view.desc = params.get("dir") === "desc";
   }
@@ -205,7 +241,7 @@ export function parseMaster(list: ListKey, params: URLSearchParams): MasterView 
 
 export function masterHref(view: MasterView, path = "/"): string {
   const params = new URLSearchParams();
-  if (view.list !== "investors") params.set("tab", view.list);
+  if (view.list !== "all") params.set("tab", view.list);
   if (view.q) params.set("q", view.q);
   for (const f of LISTS[view.list].filters) for (const v of view.values[f.key] ?? []) params.append(f.key, v);
   if (view.sort) {
@@ -232,18 +268,27 @@ const quoted = (values: readonly string[]): string => values.map((v) => `"${v.re
  * Every word must be in the column. A word of up to 3 letters or digits must stand alone, so
  * that "AI" does not find "retail"; a longer one may be part of a word ("tech" finds "fintech").
  */
-function textConditions(column: string, text: string): Condition[] {
-  return text.split(" ").flatMap((word): Condition[] => {
-    if (/^[a-z0-9]{1,3}$/i.test(word)) return [{ column, operator: "imatch", value: `\\m${word}\\M` }];
+function wordMatches(text: string): { operator: string; value: string }[] {
+  return text.split(" ").flatMap((word) => {
+    if (/^[a-z0-9]{1,3}$/i.test(word)) return [{ operator: "imatch", value: `\\m${word}\\M` }];
     // PostgREST reads * as %: a * the user typed matches nothing special.
     const safe = word.replace(/[\\%_]/g, "\\$&").replace(/\*/g, "");
-    return safe ? [{ column, operator: "ilike", value: `%${safe}%` }] : [];
+    return safe ? [{ operator: "ilike", value: `%${safe}%` }] : [];
   });
 }
 
+const textConditions = (column: string, text: string): Condition[] => wordMatches(text).map((m) => ({ column, ...m }));
+
+/** "All": each word in match_text or in sectors. search_text has an index and holds all of match_text. */
+const sectorSearch = (text: string): Condition[] =>
+  wordMatches(text).map(({ operator, value }) => {
+    const is = `${operator}.${quoted([value])}`;
+    return { or: `and(search_text.${is},match_text.${is}),sectors.${is}` };
+  });
+
 /** All must hold. Values were checked by cleanValue; menu values are quoted here. */
 export function masterConditions(view: MasterView): Condition[] {
-  const out = textConditions("search_text", view.q);
+  const out = LISTS[view.list].searchesSectors ? sectorSearch(view.q) : textConditions("search_text", view.q);
   for (const f of LISTS[view.list].filters) {
     const values = view.values[f.key] ?? [];
     if (values.length === 0) continue;

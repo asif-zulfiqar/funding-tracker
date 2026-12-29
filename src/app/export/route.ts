@@ -15,7 +15,7 @@ export async function GET(request: Request) {
   if (!session) return new Response("Please log in.", { status: 401, headers });
   const params = new URL(request.url).searchParams;
   const tab = parseTab(params.get("tab"));
-  const name = `${tab === "checked" ? "investors" : `all-${tab}`}-${new Date().toISOString().slice(0, 10)}.csv`;
+  const name = `${tab === "checked" ? "investors" : tab === "all" ? "all-records" : `all-${tab}`}-${new Date().toISOString().slice(0, 10)}.csv`;
   try {
     // A master list can have tens of thousands of rows: it is streamed, part by part.
     const body = tab === "checked"
