@@ -8,6 +8,7 @@ import { cleanValue, emptyView, findFilter, isMulti, LISTS, MAX_TEXT, withValues
 
 const FORMS: Partial<Record<Filter["kind"], string>> = {
   yesno: '["yes","no"]',
+  flag: '["yes"]',
   text: `[one text, copied from the question, at most ${MAX_TEXT} characters]`,
   date: "[one date YYYY-MM-DD; only when the question names the year]",
   amount: "[one whole number in US dollars, e.g. 5000000 for 5M; only when the question gives the amount]",
@@ -19,7 +20,7 @@ export function buildMasterPrompt(list: ListKey, question: string, menus: Menus)
     `Turn a question about a list called ${JSON.stringify(def.tab)} into filters. Answer with JSON only:`,
     '{"filters": {"<filter>": ["<value>"]}, "text": null, "not_used": ["..."]}',
     "Allowed filters and values:",
-    ...def.filters.map((f) => `- ${f.key} (${f.label}): ${f.kind === "menu" ? JSON.stringify((menus[f.key] ?? []).map((o) => o.value)) : FORMS[f.kind]}`),
+    ...def.filters.map((f) => `- ${f.key} (${f.label}): ${f.kind === "menu" ? JSON.stringify((menus[f.key] ?? []).map((o) => o.value)) : FORMS[f.kind]}${f.hint ? ` (${f.hint})` : ""}`),
     "Rules:",
     "- Use only the filters and values above, spelled exactly the same. Leave out every filter the question does not ask for.",
     `- text: a name to search for that no filter covers, copied from the question, at most ${MAX_TEXT} characters, else null.`,

@@ -9,8 +9,8 @@ const EXPORT_PAGE = 1000; // Supabase returns at most 1000 rows per request
 
 /** A database error in words the owner can act on. */
 export function masterProblem(error: { message: string; code?: string }): string {
-  if (["PGRST205", "PGRST202", "42P01", "42883"].includes(error.code ?? "")) {
-    return "The master lists are not ready. Run the migrations 20261229000100_master_lists.sql, 20261229000200_master_search.sql and 20261229000300_master_all.sql in Supabase, in that order.";
+  if (["PGRST205", "PGRST202", "42P01", "42883", "42703"].includes(error.code ?? "")) {
+    return "The master lists are not ready. Run the migrations 20261229000100_master_lists.sql, 20261229000200_master_search.sql, 20261229000300_master_all.sql and 20261230000100_investor_facts.sql in Supabase, in that order.";
   }
   return `The database did not answer as expected: ${error.message || error.code || "no connection"}`;
 }
@@ -27,7 +27,9 @@ export async function loadTabCounts(db: SupabaseClient): Promise<Record<Tab, num
 }
 
 export async function loadMenus(db: SupabaseClient, list: ListKey): Promise<Menus> {
-  const { data, error } = await (list === "all" ? db.rpc("master_all_menus") : db.rpc("master_menus", { list }));
+  const { data, error } = await (
+    list === "all" ? db.rpc("master_all_menus") : list === "investors" ? db.rpc("master_investor_menus") : db.rpc("master_menus", { list })
+  );
   if (error) throw new Error(masterProblem(error));
   return readMenus(data);
 }
@@ -37,7 +39,7 @@ const columnsOf = (list: ListKey): string => [...(list === "all" ? [] : ["id"]),
 
 /** One record with every column of its own list, or null when it is gone. */
 export async function loadRecord(db: SupabaseClient, list: RecordList, id: number): Promise<MasterRow | null> {
-  const { data, error } = await db.from(LISTS[list].table).select(columnsOf(list)).eq("id", id).maybeSingle();
+  const { data, error } = await db.from(LISTS[list].view).select(columnsOf(list)).eq("id", id).maybeSingle();
   if (error) throw new Error(masterProblem(error));
   return data as unknown as MasterRow | null;
 }

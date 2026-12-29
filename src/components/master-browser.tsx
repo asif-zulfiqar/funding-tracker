@@ -8,7 +8,7 @@ import { useEffect, useOptimistic, useRef, useState, useTransition, type FormEve
 import { masterRecord } from "@/app/actions";
 import type { Option } from "@/lib/investors/filters";
 import {
-  canSort, emptyView, hasFilters, isMulti, linkColumns, LISTS, masterChips, masterHref, MAX_TEXT, PAGE_SIZE, parseMaster, recordOf, withValues,
+  canSort, emptyView, findFilter, hasFilters, isMulti, isTyped, linkColumns, LISTS, masterChips, masterHref, MAX_TEXT, PAGE_SIZE, parseMaster, recordOf, withValues,
   type Column, type Filter, type List, type ListKey, type MasterView, type Menus, type RecordList,
 } from "@/lib/master/lists";
 import { cellText, linkParts, type MasterRow } from "@/lib/master/rows";
@@ -35,6 +35,7 @@ export function MasterBrowser({ view: loaded, rows, matches, menus }: Props) {
   // The chosen filters show at once, so several can be ticked while the rows still load.
   const [view, setView] = useOptimistic(loaded);
   const list = LISTS[view.list];
+  const inFirstRow = (f: Filter) => !list.firstRow || list.firstRow.includes(f.key);
   const opened = open && recordOf(loaded.list, open);
   const go = (next: MasterView | string) =>
     startLoading(() => {
@@ -45,6 +46,9 @@ export function MasterBrowser({ view: loaded, rows, matches, menus }: Props) {
 
   const optionsOf = (f: Filter): Option[] =>
     f.kind === "menu" ? (menus[f.key] ?? []).map((o) => ({ value: o.value, label: `${o.value} (${number(o.count)})` })) : YES_NO;
+  const menu = (f: Filter) => (
+    <FilterMenu key={f.key} label={f.label} options={optionsOf(f)} selected={view.values[f.key] ?? []} onChange={(values) => go(withValues(view, f.key, values))} />
+  );
   const applied = masterChips(view);
   const pages = Math.max(1, Math.ceil(matches / PAGE_SIZE));
   const sortBy = (col: Column) =>
@@ -56,10 +60,28 @@ export function MasterBrowser({ view: loaded, rows, matches, menus }: Props) {
         <AiBox tab={view.list} example={list.aiExample} onFound={go} />
         <TypedFilters key={typedKey(view)} view={view} onSearch={go} />
         <div className="flex flex-wrap gap-2">
-          {list.filters.filter(isMulti).map((f) => (
-            <FilterMenu key={f.key} label={f.label} options={optionsOf(f)} selected={view.values[f.key] ?? []} onChange={(values) => go(withValues(view, f.key, values))} />
-          ))}
+          {findFilter(view.list, "requirements") && (
+            <>
+              <button type="button" aria-pressed={Boolean(view.values.requirements)} className={`btn ${view.values.requirements ? "btn-primary" : ""}`} onClick={() => go(withValues(view, "requirements", ["yes"]))}>
+                Our requirements
+              </button>
+              <button type="button" aria-pressed={applied.length === 0} className={`btn ${applied.length === 0 ? "btn-primary" : ""}`} onClick={() => go(emptyView(view.list))}>
+                {view.list === "all" ? "All records" : "All investors"}
+              </button>
+              <span aria-hidden className="mx-1 hidden w-px bg-line md:block" />
+            </>
+          )}
+          {(list.firstRow?.flatMap((key) => findFilter(view.list, key) ?? []) ?? list.filters.filter(isMulti)).map(menu)}
         </div>
+        {list.firstRow && (
+          <div className="flex flex-wrap items-center gap-2">
+            {list.filters.filter((f) => isMulti(f) && !inFirstRow(f)).map(menu)}
+            {/* Sent with the search box: Enter or its button. */}
+            {typedFilters(view).map((f) => (
+              <input key={`${f.key}:${view.values[f.key]?.[0] ?? ""}`} form={FORM_ID} name={f.key} type="text" maxLength={MAX_TEXT} defaultValue={view.values[f.key]?.[0] ?? ""} aria-label={f.label} placeholder={`${f.label}, then Enter`} className="field md:w-48" />
+            ))}
+          </div>
+        )}
         {applied.length > 0 && (
           <ul aria-label="Applied filters" className="flex flex-wrap gap-2">
             {applied.map((chip) => (
@@ -107,7 +129,8 @@ export function MasterBrowser({ view: loaded, rows, matches, menus }: Props) {
   );
 }
 
-const typedFilters = (view: MasterView) => LISTS[view.list].filters.filter((f) => !isMulti(f));
+const FORM_ID = "typed-filters";
+const typedFilters = (view: MasterView) => LISTS[view.list].filters.filter(isTyped);
 /** Changes when a typed value changes, so the inputs show the values of the URL again. */
 const typedKey = (view: MasterView) => JSON.stringify([view.q, ...typedFilters(view).map((f) => view.values[f.key] ?? null)]);
 
@@ -119,14 +142,14 @@ function TypedFilters({ view, onSearch }: { view: MasterView; onSearch: (view: M
     for (const [key, value] of new FormData(e.currentTarget)) params.set(key, String(value));
     onSearch(parseMaster(view.list, params)); // drops empty and unusable values
   };
-  const { searches } = LISTS[view.list];
+  const { searches, firstRow } = LISTS[view.list];
   return (
-    <form role="search" onSubmit={submit} className="flex flex-col gap-3">
+    <form id={FORM_ID} role="search" onSubmit={submit} className="flex flex-col gap-3">
       <div className="flex gap-2">
         <input name="q" type="search" defaultValue={view.q} maxLength={MAX_TEXT} aria-label={searches} placeholder={searches} className="field" />
         <button type="submit" className="btn">Search</button>
       </div>
-      {typedFilters(view).length > 0 && <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+      {!firstRow && typedFilters(view).length > 0 && <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
         {typedFilters(view).map((f) => (
           <label key={f.key} className="flex flex-col gap-1 text-xs text-muted">
             {f.label}
@@ -164,7 +187,7 @@ function Table({ list, rows, view, onSort, onOpen }: { list: List; rows: MasterR
   return (
     <>
       <div className="relative hidden overflow-x-auto rounded-lg border border-line bg-surface md:block">
-        <table className="w-full min-w-[1150px] text-left text-sm">
+        <table className={`w-full text-left text-sm ${shown.length > 9 ? "min-w-[1450px]" : "min-w-[1150px]"}`}>
           <thead className="border-b border-line text-xs text-muted">
             <tr>
               {[columnOf(list, "name"), ...shown].map((col) => (

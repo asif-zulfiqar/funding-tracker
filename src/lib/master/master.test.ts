@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { buildMasterPrompt, readMasterAnswer } from "./ai-filters.ts";
-import { LISTS, masterChips, masterConditions, masterHref, masterOrder, parseMaster, parseTab, readMenus, RECORD_LISTS, recordOf, type ListKey } from "./lists.ts";
+import { FACT_COLUMNS, LISTS, masterChips, masterConditions, masterHref, masterOrder, parseMaster, parseTab, readMenus, RECORD_LISTS, recordOf, type ListKey } from "./lists.ts";
 import { cellText, domainUrl, linkParts, mailUrl, masterCsv, webUrl, type MasterRow } from "./rows.ts";
 
 const parse = (list: ListKey, query: string) => parseMaster(list, new URLSearchParams(query));
@@ -17,27 +17,31 @@ test("the tab: All unless the URL names another one", () => {
 });
 
 test("every column and filter exists in the migrations", () => {
-  const sql = ["20261229000100_master_lists.sql", "20261229000200_master_search.sql"]
+  const sql = ["20261229000100_master_lists.sql", "20261229000200_master_search.sql", "20261230000100_investor_facts.sql"]
     .map((f) => readFileSync(new URL(`../../../supabase/migrations/${f}`, import.meta.url), "utf8"));
   for (const key of RECORD_LISTS) {
     const list = LISTS[key];
     const table = sql[0].split(`create table if not exists public.${list.table} (`)[1].split("\n);")[0];
     const names = [...table.matchAll(/^ {2}(\w+) /gm)].map((m) => m[1]);
-    assert.deepEqual([...list.columns.map((c) => c.key), "id"].sort(), names.sort(), `${key}: the side panel and CSV hold every column`);
-    const view = sql[1].split(`create view public.${list.view} `)[1].split(`from public.${list.table}`)[0];
+    // The columns of all_investor_facts are in the investors view only.
+    const facts = key === "investors" ? FACT_COLUMNS.map((c) => c.key) : [];
+    assert.deepEqual([...list.columns.map((c) => c.key).filter((c) => !facts.includes(c)), "id"].sort(), names.sort(), `${key}: the side panel and CSV hold every column`);
+    // The Investors tab reads master_investors with the columns of all_investor_facts.
+    const own = sql[1].split(`from public.${list.table} t`)[0].split("create view ").at(-1)!;
+    const view = key === "investors" ? own + sql[2].split(`view public.${list.view} with`)[1].split("left join")[0] : own;
     const known = [...names, ...[...view.matchAll(/ as (\w+)/g)].map((m) => m[1])];
-    const used = [...list.filters.flatMap((f) => (f.kind === "yesno" ? [f.yes.column, f.no.column] : [f.column])), ...list.order.map((o) => o.column), ...list.shown, list.under, "search_text"];
+    const used = [...list.filters.flatMap((f) => (f.kind === "yesno" ? [f.yes.column, f.no.column] : f.kind === "flag" ? [f.on.column] : [f.column])), ...list.order.map((o) => o.column), ...list.shown, list.under, "search_text"];
     for (const column of used) assert.ok(known.includes(column), `${key}: ${column}`);
     assert.equal(list.order.at(-1)?.column, "id");
   }
 });
 
 test("All: every column is in its view, and each row names its own list", () => {
-  const sql = readFileSync(new URL("../../../supabase/migrations/20261229000300_master_all.sql", import.meta.url), "utf8");
-  const first = sql.split("create view public.master_all ")[1].split("union all")[0];
-  const known = [...first.matchAll(/ as (\w+)|\bi\.(\w+)(?=,)/g)].map((m) => m[1] ?? m[2]);
+  const sql = readFileSync(new URL("../../../supabase/migrations/20261230000100_investor_facts.sql", import.meta.url), "utf8");
+  const first = sql.split("view public.master_all with")[1].split("from (")[0];
+  const known = [...first.matchAll(/ as (\w+)|\bu\.(\w+)(?=[,\n])/g)].map((m) => m[1] ?? m[2]);
   const { columns, filters, order } = LISTS.all;
-  const used = [...columns.map((c) => c.key), ...filters.flatMap((f) => (f.kind === "yesno" ? [f.yes.column, f.no.column] : [f.column])), "search_text", "match_text"];
+  const used = [...columns.map((c) => c.key), ...filters.flatMap((f) => (f.kind === "yesno" ? [f.yes.column, f.no.column] : f.kind === "flag" ? [f.on.column] : [f.column])), "search_text", "match_text"];
   for (const column of used) assert.ok(known.includes(column), column);
   assert.deepEqual(order.slice(-2).map((o) => o.column), ["source_table", "source_id"]);
   for (const key of RECORD_LISTS) {
@@ -53,19 +57,55 @@ test("All: filters, and a search that also looks in sectors", () => {
     { or: 'and(search_text.imatch."\\\\mAI\\\\M",match_text.imatch."\\\\mAI\\\\M"),sectors.imatch."\\\\mAI\\\\M"' },
     { or: ["search_text", "match_text", "sectors"].map((c) => `${c}.ilike."%\\"x\\\\\\\\,y)%"`).join(",").replace(/^(.*),(sectors.*)$/, "and($1),$2") },
     { column: "record_type", operator: "in", value: '("Person / Angel")' },
-    { column: "country_key", operator: "in", value: '("Freedonia")' },
     { column: "category_list", operator: "ov", value: '{"Grant"}' },
+    { column: "country_key", operator: "in", value: '("Freedonia")' },
     { column: "emails", operator: "not.is", value: "null" },
   ]);
   assert.deepEqual([parse("all", "sort=amount").sort, parse("all", "sort=record_type").sort], [null, "record_type"]);
-  assert.equal(masterHref(parse("all", "record=Investor&stage=Seed")), "/?record=Investor");
+  assert.equal(masterHref(parse("all", "record=Investor&round=Seed")), "/?record=Investor");
 });
 
 test("All: the AI answer is checked against its own filters", () => {
   const menus = readMenus({ record: [["Investor", 2], ["Person / Angel", 1]], country: [["Freedonia", 5]] });
-  const r = readMasterAnswer("all", JSON.stringify({ filters: { record: ["Person / Angel", "Robot"], country: ["Freedonia"], stage: ["Seed"] } }), "angels in Freedonia", menus);
+  const r = readMasterAnswer("all", JSON.stringify({ filters: { record: ["Person / Angel", "Robot"], country: ["Freedonia"], round: ["Seed"] } }), "angels in Freedonia", menus);
   assert.equal(masterHref(r!.view), "/?record=Person+%2F+Angel&country=Freedonia");
-  assert.deepEqual(r!.notUsed, ["Record type: Robot", 'unknown filter "stage"']);
+  assert.deepEqual(r!.notUsed, ["Record type: Robot", 'unknown filter "round"']);
+});
+
+test("the investor filters work the same on All and Investors", () => {
+  const query = "stage=Seed&fit=Likely&ai=Yes&b2b=Not stated&geography=Global&geography=Several regions&voice=Yes&leads=Yes&deals=No&check=Confirmed&source=Made up list&sector=voice&requirements=yes&requirements=no";
+  for (const list of ["all", "investors"] as const) {
+    const view = parse(list, query);
+    assert.deepEqual(masterConditions(view), [
+      { column: "stage_list", operator: "ov", value: '{"Seed"}' },
+      { column: "fit_key", operator: "in", value: '("Likely")' },
+      { column: "ai", operator: "in", value: '("Yes")' },
+      { column: "b2b", operator: "in", value: '("Not stated")' },
+      { column: "geography", operator: "in", value: '("Global","Several regions")' },
+      { column: "voice_ai", operator: "in", value: '("Yes")' },
+      { column: "leads", operator: "in", value: '("Yes")' },
+      { column: "early_deals", operator: "in", value: '("No")' },
+      { column: "check_status", operator: "in", value: '("Confirmed")' },
+      { column: "source_list", operator: "ov", value: '{"Made up list"}' },
+      { column: "sectors", operator: "ilike", value: "%voice%" },
+      { column: "requirements", operator: "is", value: "true" },
+    ]);
+    assert.deepEqual(parse(list, masterHref(view).slice(2)).values, view.values);
+    const chip = masterChips(view).at(-1)!;
+    assert.deepEqual([chip.text, chip.without.values.requirements], ["Our requirements", undefined]);
+    const { firstRow, filters } = LISTS[list];
+    for (const key of firstRow!) assert.ok(filters.some((f) => f.key === key), key);
+  }
+  assert.deepEqual(LISTS.all.firstRow, ["record", "category", "country", "stage", "ai", "b2b", "geography", "fit"]);
+  assert.deepEqual(parse("people", "ai=Yes&requirements=yes").values, {});
+});
+
+test("the AI answer can use the investor filters", () => {
+  const menus = readMenus({ ai: [["Yes", 2], ["Not stated", 5]], geography: [["Global", 1]], leads: [["Yes", 1]] });
+  const r = readMasterAnswer("investors", JSON.stringify({ filters: { ai: ["Yes"], geography: ["Global", "Mars"], leads: ["yes"], requirements: ["yes"] } }), "AI investors worldwide who lead, our requirements", menus);
+  assert.equal(masterHref(r!.view), "/?tab=investors&ai=Yes&geography=Global&requirements=yes");
+  assert.deepEqual(r!.notUsed, ["Geography: Mars", "Leads rounds: yes"]);
+  assert.match(buildMasterPrompt("all", "x", menus), /- requirements \(Our requirements\): \["yes"\] \(only when/);
 });
 
 test("only allowed values are kept from the URL, and a view survives the trip", () => {

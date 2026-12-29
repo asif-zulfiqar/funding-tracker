@@ -45,6 +45,7 @@ const COLUMN_CHECKS: readonly { table: TableName; columns: string; migration: st
 
 // The master lists (npm run import:master) and the views the dashboard reads them through.
 const MASTER_TABLES = ["all_investors", "all_people", "all_companies", "all_programs"] as const;
+const FACTS_MIGRATION = "20261230000100";
 const MASTER_VIEWS = ["master_investors", "master_people", "master_companies", "master_programs", "master_all"] as const;
 
 let failed = false;
@@ -102,6 +103,20 @@ for (const table of MASTER_TABLES) {
   else ok(`${table} (${count} rows)`);
 }
 
+{
+  const facts = () => admin.from("all_investor_facts").select("id", { count: "exact" }).limit(1);
+  const [all, matched] = await Promise.all([facts(), facts().in("match", ["website", "name"])]);
+  const error = all.error ?? matched.error;
+  if (error) fail(`all_investor_facts: ${error.message || error.code}. Run migration ${FACTS_MIGRATION}.`);
+  else if (!all.count) warn("all_investor_facts is empty; run npm run refresh:facts");
+  else ok(`all_investor_facts (${matched.count} investors matched, ${all.count - (matched.count ?? 0)} not)`);
+
+  const saved = await admin.from("master_saved_menus").select("list");
+  if (saved.error) fail(`master_saved_menus: ${saved.error.message || saved.error.code}. Run migration ${FACTS_MIGRATION}.`);
+  else if (saved.data.length < 2) warn("master_saved_menus is empty; run npm run refresh:facts");
+  else ok("master_saved_menus (All and Investors)");
+}
+
 console.log("\nColumns from later migrations (secret key)");
 for (const { table, columns, migration } of COLUMN_CHECKS) {
   const { error } = await admin.from(table).select(columns).limit(1);
@@ -155,10 +170,28 @@ for (const table of MASTER_TABLES) {
   else if (error) fail(`${table}: ${error.message || error.code}. Run migration 20261229000100.`);
   else fail(`${table} is open to anonymous visitors; run migration 20261229000100 again`);
 }
+for (const table of ["all_investor_facts", "master_saved_menus"]) {
+  const { error } = await anon.from(table).select("*").limit(1);
+  if (error?.code === "42501") ok(`${table} blocked`);
+  else if (error) fail(`${table}: ${error.message || error.code}. Run migration ${FACTS_MIGRATION}.`);
+  else fail(`${table} is open to anonymous visitors; run migration ${FACTS_MIGRATION} again`);
+}
+for (const [name, call] of [
+  // A missing column is reported before the missing permission, so this also shows the views are the newest ones.
+  ["master_investor_list", () => anon.from("master_investor_list").select("ai, requirements").limit(1)],
+  ["master_all with the investor filters", () => anon.from("master_all").select("ai, requirements, stage_list").limit(1)],
+  ["master_investor_menus", () => anon.rpc("master_investor_menus")],
+  ["refresh_investor_facts", () => anon.rpc("refresh_investor_facts")],
+] as const) {
+  const { error } = await call();
+  if (error?.code === "42501") ok(`${name} exists and is blocked`);
+  else if (error) fail(`${name}: ${error.message || error.code}. Run migration ${FACTS_MIGRATION}.`);
+  else fail(`${name} is open to anonymous visitors; run migration ${FACTS_MIGRATION} again`);
+}
 for (const name of [...MASTER_VIEWS, "master_menus", "master_all_menus"] as const) {
   const migration = name.startsWith("master_all") ? "20261229000300" : "20261229000200";
   // Logged-in users only, so "permission denied" also shows that it exists.
-  const { error } = name === "master_menus" ? await anon.rpc(name, { list: "programs" }) : name === "master_all_menus" ? await anon.rpc(name) : await anon.from(name).select("id").limit(1);
+  const { error } = name === "master_menus" ? await anon.rpc(name, { list: "programs" }) : name === "master_all_menus" ? await anon.rpc(name) : await anon.from(name).select("name").limit(1);
   if (error?.code === "42501") ok(`${name} (dashboard) exists and is blocked`);
   else if (error) fail(`${name}: ${error.message || error.code}. Run migration ${migration}.`);
   else fail(`${name} is open to anonymous visitors; run migration ${migration} again`);

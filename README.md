@@ -103,7 +103,9 @@ The SQL files in `supabase/migrations` must be run in name order, once each.
 12. Open a new query, paste `supabase/migrations/20261229000100_master_lists.sql` and click **Run**.
 13. Open a new query, paste `supabase/migrations/20261229000200_master_search.sql` and click **Run**.
 14. Open a new query, paste `supabase/migrations/20261229000300_master_all.sql` and click **Run**.
-15. Run `npm run check`. Every line should show `OK`.
+15. Open a new query, paste `supabase/migrations/20261230000100_investor_facts.sql` and click **Run**. It ends with a
+    small table: how many investors were matched and how many were not.
+16. Run `npm run check`. Every line should show `OK`.
 
 The first file creates the tables. The second turns on row level security: logged-in users can
 read and edit every table, and anonymous visitors get nothing. The third adds investor details
@@ -122,9 +124,13 @@ The eleventh adds the four master tables (`all_investors`, `all_people`, `all_co
 which logged-in users can only read. The twelfth adds their search indexes, one read-only view per table and
 the function `master_menus` (menu values with counts); it changes no data. The thirteenth adds
 the view `master_all`, which joins the four tables for the **All** tab, its menu function `master_all_menus` and
-two small indexes. The dashboard's list tabs need all three. Each is safe to run twice, with one exception: once
+two small indexes. The dashboard's list tabs need these three and the fourteenth. Each is safe to run twice, with one exception: once
 the thirteenth has run, the twelfth stops with an error and changes nothing. To run it again, first run
-`drop view public.master_all cascade;`, then the twelfth, then the thirteenth.
+`drop view if exists public.master_all, public.master_investor_list cascade;`, then the twelfth, thirteenth and fourteenth. The fourteenth adds
+`all_investor_facts`: one row per `all_investors` id with the answers of the matching row of `investors` (AI, B2B,
+geography, Voice AI, leads rounds, early deals, check status, our requirements), and the function
+`refresh_investor_facts` that fills it. The same function saves the menu counts of All and Investors in
+`master_saved_menus`, so that the pages open quickly. Run it again whenever you run the twelfth or thirteenth again.
 Run the tenth before you use or deploy the code of this step: `qualify`, `stats`, the exports and the dashboard need it.
 
 ## Collect data
@@ -552,8 +558,8 @@ tabs is the number of records in the four master lists together.
 
 | Tab | Data | Filters |
 | --- | --- | --- |
-| **All** (opens first) | the four lists below as one | record type, country, category, has website, has email |
-| **Investors** | `all_investors` | category, country, stage, sector, fit status, has website, has email, source |
+| **All** (opens first) | the four lists below as one | record type, category, country, stage, AI, B2B, geography, fit status, Voice AI, leads rounds, has early deals, check status, source, has website, has email, sector, our requirements |
+| **Investors** | `all_investors` | the same, without record type |
 | **People & Angels** | `all_people` | category, country, firm, stage, has LinkedIn, has email, source |
 | **Funded Companies** | `all_companies` | country, sector, latest round, latest date, total raised, investor name, source |
 | **Grants & Credits** | `all_programs` | type, where available, has deadline, source |
@@ -562,11 +568,24 @@ tabs is the number of records in the four master lists together.
 ### The All tab
 
 - One row for every record of the four lists. Its search box looks in name, firm or provider, website, email and sectors.
-- Click a row for every detail its own list has. To filter by stage, amount or date, use the list's own tab.
+- Click a row for every detail its own list has. To filter by amount or date, use the list's own tab.
+- **Stage** is the latest round for a funded company.
 - The programs list has no country column, so programs are under "Not stated" in the country menu. Use **Where
   available** on Grants & Credits instead. Companies have no category.
 - Records found in most sources come first. The amount column holds a check size, the latest funding in USD, or the
   offer, so it cannot be sorted.
+
+### AI, B2B, geography and "Our requirements" on All and Investors
+
+- These filters, and Voice AI, leads rounds, has early deals and check status, come from the `investors` table
+  (the AI-checked tab), by the same rules. An investor of the big list gets them only when it surely is the same one:
+  the same website, else the same name or other name. With two candidates, or the same name but another website, it
+  stays unmatched.
+- Unmatched investors, people, companies and programs are "Not stated". **Our requirements** never shows them.
+- "Leads rounds" is "Other answer" when the source says something else than yes, e.g. "No" or "in select cases".
+- The answers, and the counts in the menus of these two tabs, are a copy. After `qualify`, `scan:fit`, `scan:voice`, `verify`, an import or **Enrich with AI**, run
+  `npm run refresh:facts` to bring them up to date; it prints the matched and unmatched counts.
+  `npm run import:master` does it by itself.
 
 ### The four list tabs
 
@@ -647,7 +666,8 @@ dashboard works, and the two AI features say that AI is not set up. After changi
 | --- | --- |
 | `npm run dev` | Runs the dashboard locally |
 | `npm run build` | Builds the dashboard |
-| `npm run import:master` | Loads the four master lists from `data/` into Supabase; replaces the rows of an earlier import |
+| `npm run import:master` | Loads the four master lists from `data/` into Supabase; replaces the rows of an earlier import, then runs `refresh:facts` |
+| `npm run refresh:facts` | Matches the `investors` table to the big investor list again, for the filters of All and Investors |
 | `npm run lint` | Runs ESLint |
 | `npm run typecheck` | Runs the TypeScript compiler |
 | `npm test` | Runs the unit tests in `scripts/`, `shared/` and `src/` with Node's built-in test runner |

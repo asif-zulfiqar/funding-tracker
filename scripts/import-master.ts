@@ -1,11 +1,13 @@
 // npm run import:master   (or: node scripts/import-master.ts)
 // Loads the four cleaned lists from data/ into all_investors, all_people, all_companies and
 // all_programs. Run 20261229000100_master_lists.sql first. Safe to run twice: each run replaces
-// the rows with the same id and removes ids that are no longer in the file.
+// the rows with the same id and removes ids that are no longer in the file. At the end it matches the
+// investors table again (npm run refresh:facts), because an id can now be another investor.
 
 import { existsSync, readFileSync } from "node:fs";
 import { parseCsvRows } from "../shared/lib/csv.ts";
 import { loadLocalEnv, missingVars, redactSecrets } from "../shared/lib/env.ts";
+import { refreshFacts } from "./lib/master/facts.ts";
 import { createScriptClient } from "./lib/supabase.ts";
 
 const LISTS = [
@@ -46,6 +48,7 @@ async function main(): Promise<void> {
     if (error) throw new Error(`${table}: ${error.message}`);
     console.log(`\r${table}: ${count} row(s) in the database, ${rows.length} in the file ${count === rows.length ? "OK" : "DIFFERENT"}`);
   }
+  for (const line of await refreshFacts(db)) console.log(line);
 }
 
 main().catch((err: unknown) => {
