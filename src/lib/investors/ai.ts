@@ -16,6 +16,9 @@ import { readScan } from "../../../shared/lib/qualify/decide.ts";
 import { qualifyFirm } from "../../../shared/lib/qualify/qualify-firm.ts";
 import { saveFit } from "../../../shared/lib/qualify/store.ts";
 import { createFetcher } from "../../../shared/lib/verify/fetcher.ts";
+import { buildMasterPrompt, readMasterAnswer, type MasterAnswer } from "../master/ai-filters.ts";
+import { loadMenus } from "../master/data.ts";
+import type { ListKey } from "../master/lists.ts";
 import { buildSearchPrompt, MAX_ANSWER_TOKENS, readSearchAnswer, type SearchAnswer } from "./ai-filters.ts";
 import { dbProblem, enrichBlock, loadSources } from "./data.ts";
 
@@ -47,14 +50,23 @@ export function aiProblem(error: unknown): string {
   return "AI is not available right now. Please try again later.";
 }
 
+const askForFilters = async (runner: ModelRunner, prompt: string): Promise<string> =>
+  (await runner.call(prompt, false, { noThinking: true, maxOutputTokens: MAX_ANSWER_TOKENS, timeoutMs: SEARCH_TIMEOUT_MS }, true)).answer.text;
+
+const UNREADABLE = "The AI answer could not be read. Please word the question differently.";
+
 export async function searchWithAi(db: SupabaseClient, question: string): Promise<SearchAnswer> {
   const [runner, sources] = await Promise.all([createRunner(db), loadSources(db)]);
-  const { answer } = await runner.call(
-    buildSearchPrompt(question, sources), false,
-    { noThinking: true, maxOutputTokens: MAX_ANSWER_TOKENS, timeoutMs: SEARCH_TIMEOUT_MS }, true,
-  );
-  const read = readSearchAnswer(answer.text, question, sources);
-  if (!read) throw new UserError("The AI answer could not be read. Please word the question differently.");
+  const read = readSearchAnswer(await askForFilters(runner, buildSearchPrompt(question, sources)), question, sources);
+  if (!read) throw new UserError(UNREADABLE);
+  return read;
+}
+
+/** The same for a master list: its own filters, with the menu values that are in the data. */
+export async function searchListWithAi(db: SupabaseClient, list: ListKey, question: string): Promise<MasterAnswer> {
+  const [runner, menus] = await Promise.all([createRunner(db), loadMenus(db, list)]);
+  const read = readMasterAnswer(list, await askForFilters(runner, buildMasterPrompt(list, question, menus)), question, menus);
+  if (!read) throw new UserError(UNREADABLE);
   return read;
 }
 

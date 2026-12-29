@@ -6,12 +6,11 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useOptimistic, useState, useTransition, type FormEvent } from "react";
-import { aiSearch } from "@/app/actions";
-import { MAX_QUESTION } from "@/lib/investors/limits";
 import {
   chips, emptyView, FILTER_KEYS, FILTERS, PAGE_SIZE, parseView, viewHref, withFilter, type FilterKey, type Option, type SortKey, type View,
 } from "@/lib/investors/filters";
 import type { InvestorRow } from "@/lib/investors/rows";
+import { AiBox } from "./ai-box";
 import { FilterMenu } from "./filter-menu";
 import { InvestorPanel } from "./investor-panel";
 import { InvestorTable } from "./investor-table";
@@ -58,7 +57,7 @@ export function InvestorBrowser({ counts, rows, matches, view: loaded, countries
       </section>
 
       <section aria-label="Search and filters" className="flex flex-col gap-4 rounded-lg border border-line bg-surface p-4">
-        <AiBox onFound={go} />
+        <AiBox tab="checked" example="pre-seed AI investors, B2B, worldwide, who lead rounds" onFound={go} />
         <TextSearch key={view.q} value={view.q} onSearch={(q) => go({ ...view, q, page: 1 })} />
         <div className="flex flex-wrap gap-2">
           <button type="button" aria-pressed={view.requirements} className={`btn ${view.requirements ? "btn-primary" : ""}`} onClick={() => go({ ...view, requirements: true, page: 1 })}>
@@ -138,44 +137,6 @@ function TextSearch({ value, onSearch }: { value: string; onSearch: (q: string) 
     <form role="search" onSubmit={submit} className="flex gap-2">
       <input name="q" type="search" defaultValue={value} maxLength={100} aria-label="Search by text" placeholder="Search name, contact, website, sector or startup" className="field" />
       <button type="submit" className="btn">Search</button>
-    </form>
-  );
-}
-
-function AiBox({ onFound }: { onFound: (href: string) => void }) {
-  const [question, setQuestion] = useState("");
-  const [asking, startAsking] = useTransition();
-  const [problem, setProblem] = useState<string | null>(null);
-  const [notUsed, setNotUsed] = useState<string[]>([]);
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    if (asking) return;
-    setProblem(null);
-    setNotUsed([]);
-    startAsking(async () => {
-      try {
-        const result = await aiSearch(question);
-        if (!result.ok) return setProblem(result.problem);
-        setNotUsed(result.notUsed);
-        if (result.href) onFound(result.href);
-        else setProblem("No filter fits this question, so nothing was changed.");
-      } catch {
-        setProblem("The server did not answer. The normal filters still work.");
-      }
-    });
-  };
-  return (
-    <form onSubmit={submit} className="flex flex-col gap-2">
-      <label htmlFor="ai-question" className="text-sm font-medium">Ask with AI</label>
-      <div className="flex gap-2">
-        <input id="ai-question" value={question} onChange={(e) => setQuestion(e.target.value)} maxLength={MAX_QUESTION} placeholder="pre-seed AI investors, B2B, worldwide, who lead rounds" className="field" />
-        <button type="submit" disabled={asking || !question.trim()} className="btn btn-primary">{asking ? "Asking…" : "Ask"}</button>
-      </div>
-      <p className="text-xs text-muted">AI only sets the filters below. It replaces the current ones.</p>
-      <div aria-live="polite" className="text-sm">
-        {problem && <p className="text-bad">{problem}</p>}
-        {notUsed.length > 0 && <p className="text-warn">Not used from your question: {notUsed.join("; ")}</p>}
-      </div>
     </form>
   );
 }

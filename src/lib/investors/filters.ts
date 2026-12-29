@@ -106,7 +106,8 @@ export function toParams(record: Record<string, string | string[] | undefined>):
 }
 
 export function viewToParams(view: View): URLSearchParams {
-  const params = new URLSearchParams();
+  // This page is the AI-checked tab; without a tab the URL opens the Investors list.
+  const params = new URLSearchParams({ tab: "checked" });
   if (!view.requirements) params.set("view", "all");
   if (view.q) params.set("q", view.q);
   for (const key of FILTER_KEYS) for (const v of view.selected[key] ?? []) params.append(key, v);
@@ -119,8 +120,7 @@ export function viewToParams(view: View): URLSearchParams {
 }
 
 export function viewHref(view: View, path = "/"): string {
-  const query = viewToParams(view).toString();
-  return query ? `${path}?${query}` : path;
+  return `${path}?${viewToParams(view)}`;
 }
 
 /** One condition: either a PostgREST "or" list, or a single column filter. All must hold. */

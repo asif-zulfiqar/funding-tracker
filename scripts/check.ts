@@ -43,6 +43,10 @@ const COLUMN_CHECKS: readonly { table: TableName; columns: string; migration: st
   { table: "investors", columns: "fit_scanned_at, fit_scan", migration: "20261228000100" },
 ];
 
+// The master lists (npm run import:master) and the views the dashboard reads them through.
+const MASTER_TABLES = ["all_investors", "all_people", "all_companies", "all_programs"] as const;
+const MASTER_VIEWS = ["master_investors", "master_people", "master_companies", "master_programs"] as const;
+
 let failed = false;
 const ok = (msg: string) => console.log(`  OK    ${msg}`);
 const warn = (msg: string) => console.log(`  WARN  ${msg}`);
@@ -90,6 +94,14 @@ for (const table of TABLES) {
   else ok(`${table} (${count ?? 0} rows)`);
 }
 
+console.log("\nMaster lists (secret key)");
+for (const table of MASTER_TABLES) {
+  const { count, error } = await admin.from(table).select("id", { count: "exact" }).limit(1);
+  if (error) fail(`${table}: ${error.message || error.code}. Run migration 20261229000100.`);
+  else if (!count) warn(`${table} is empty; run npm run import:master`);
+  else ok(`${table} (${count} rows)`);
+}
+
 console.log("\nColumns from later migrations (secret key)");
 for (const { table, columns, migration } of COLUMN_CHECKS) {
   const { error } = await admin.from(table).select(columns).limit(1);
@@ -135,6 +147,20 @@ for (const table of TABLES) {
   if (error?.code === "42501") ok("investor_search (dashboard view) exists and is blocked");
   else if (error) fail(`investor_search: ${error.message || error.code}. Run migration 20261227000100.`);
   else fail("investor_search is readable without a login; run migration 20261227000100 again");
+}
+
+for (const table of MASTER_TABLES) {
+  const { error } = await anon.from(table).select("id").limit(1);
+  if (error?.code === "42501") ok(`${table} blocked`);
+  else if (error) fail(`${table}: ${error.message || error.code}. Run migration 20261229000100.`);
+  else fail(`${table} is open to anonymous visitors; run migration 20261229000100 again`);
+}
+for (const name of [...MASTER_VIEWS, "master_menus"] as const) {
+  // Logged-in users only, so "permission denied" also shows that it exists.
+  const { error } = name === "master_menus" ? await anon.rpc(name, { list: "programs" }) : await anon.from(name).select("id").limit(1);
+  if (error?.code === "42501") ok(`${name} (dashboard) exists and is blocked`);
+  else if (error) fail(`${name}: ${error.message || error.code}. Run migration 20261229000200.`);
+  else fail(`${name} is open to anonymous visitors; run migration 20261229000200 again`);
 }
 
 console.log(failed ? "\nCheck failed.\n" : "\nAll checks passed.\n");

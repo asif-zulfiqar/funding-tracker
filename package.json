@@ -26,6 +26,7 @@
     "import:early": "node scripts/import-early.ts",
     "import:directory": "node scripts/import-directory.ts",
     "import:all": "node scripts/import-all.ts",
+    "import:master": "node scripts/import-master.ts",
     "stats": "node scripts/stats.ts",
     "export:all": "node scripts/export-all.ts",
     "scan:fit": "node scripts/scan-fit.ts",

@@ -100,7 +100,9 @@ The SQL files in `supabase/migrations` must be run in name order, once each.
     click **Run**.
 11. Open a new query, paste `supabase/migrations/20261228000100_investor_fit_scan.sql` and
     click **Run**.
-12. Run `npm run check`. Every line should show `OK`.
+12. Open a new query, paste `supabase/migrations/20261229000100_master_lists.sql` and click **Run**.
+13. Open a new query, paste `supabase/migrations/20261229000200_master_search.sql` and click **Run**.
+14. Run `npm run check`. Every line should show `OK`.
 
 The first file creates the tables. The second turns on row level security: logged-in users can
 read and edit every table, and anonymous visitors get nothing. The third adds investor details
@@ -115,7 +117,11 @@ from investor directories (`contact_names`, `verticals`, `check_size`, `leads_ro
 `cold_investments`, `founder_notes`, `directory_source`, `directory_data`). All use the same access rules.
 The ninth adds the view `investor_search`, which the dashboard reads: logged-in users only. The tenth
 adds `fit_scanned_at` and `fit_scan` (what `npm run scan:fit` finds) and updates the view to use them.
-Run it before you use or deploy the code of this step: `qualify`, `stats`, the exports and the dashboard need it.
+The eleventh adds the four master tables (`all_investors`, `all_people`, `all_companies`, `all_programs`),
+which logged-in users can only read. The twelfth adds their search indexes, one read-only view per table and
+the function `master_menus` (menu values with counts); it changes no data. Both are safe to run twice, and
+the dashboard's list tabs need both.
+Run the tenth before you use or deploy the code of this step: `qualify`, `stats`, the exports and the dashboard need it.
 
 ## Collect data
 
@@ -537,7 +543,35 @@ at its first step.
 
 ## Dashboard
 
-One page behind a login.
+One page behind a login, with five tabs. The tab, filters, sorting and page number are in the URL. Above the
+tabs is the number of records in the four master lists together.
+
+| Tab | Data | Filters |
+| --- | --- | --- |
+| **Investors** (opens first) | `all_investors` | category, country, stage, sector, fit status, has website, has email, source |
+| **People & Angels** | `all_people` | category, country, firm, stage, has LinkedIn, has email, source |
+| **Funded Companies** | `all_companies` | country, sector, latest round, latest date, total raised, investor name, source |
+| **Grants & Credits** | `all_programs` | type, where available, has deadline, source |
+| **AI-checked** | `investors` | see [below](#the-ai-checked-tab) |
+
+### The four list tabs
+
+- `npm run import:master` fills the four tables from `data/1-investors.csv`, `data/2-people-and-angels.csv`,
+  `data/3-funded-companies.csv` and `data/4-grants-credits-programs.csv`. The dashboard only reads them.
+- Menus come from the data, with the number of rows of each value in the whole list. An empty value is
+  "Not stated". Spellings of one value share an entry, e.g. "USA (United States)" is under United States and
+  "Pre-Seed" under Pre-seed; the table still shows the saved text.
+- In the search box and text filters (at most 60 characters) every word must be found. A word of up to 3
+  letters must stand alone, so "AI" does not find "retail"; a longer word may be part of another.
+- "Has deadline" means the deadline names a date, not "Rolling" or "Not listed". A company with only a month
+  as its latest date ("2026-10") counts as before the first day of that month.
+- Click a row for every filled column. **Export CSV** streams every row that matches, 1,000 at a time. If a part
+  cannot be read, the download fails instead of ending early.
+- **Ask with AI** sets the filters of the open tab. Only the question and that tab's allowed filters are sent;
+  code checks every returned value.
+- Only http and https links can be clicked. Emails open your mail app.
+
+### The AI-checked tab
 
 - **Our requirements** (on by default) shows investors with an early-stage sign and AI shown, not
   consumer only, not limited to one region, and not marked not_fit. **All investors** clears every filter.
@@ -598,6 +632,7 @@ dashboard works, and the two AI features say that AI is not set up. After changi
 | --- | --- |
 | `npm run dev` | Runs the dashboard locally |
 | `npm run build` | Builds the dashboard |
+| `npm run import:master` | Loads the four master lists from `data/` into Supabase; replaces the rows of an earlier import |
 | `npm run lint` | Runs ESLint |
 | `npm run typecheck` | Runs the TypeScript compiler |
 | `npm test` | Runs the unit tests in `scripts/`, `shared/` and `src/` with Node's built-in test runner |

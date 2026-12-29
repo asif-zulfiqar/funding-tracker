@@ -23,9 +23,9 @@ test("only allowed values are kept from the URL", () => {
 });
 
 test("a view survives the trip through the URL", () => {
-  const url = "/?view=all&q=acme+fund&type=vc&type=angel&source=Odd%2C+%22list%22&sort=name&dir=desc&page=3";
+  const url = "/?tab=checked&view=all&q=acme+fund&type=vc&type=angel&source=Odd%2C+%22list%22&sort=name&dir=desc&page=3";
   assert.equal(viewHref(parse(url.slice(2))), url);
-  assert.equal(viewHref(parse("")), "/");
+  assert.equal(viewHref(parse("")), "/?tab=checked");
 });
 
 test("conditions: values of one filter are alternatives, filters add up, not stated is its own choice", () => {
@@ -49,13 +49,13 @@ test("search text and source names cannot change the query", () => {
 test("each chip removes only its own filter", () => {
   const all = chips(parse("type=vc&type=angel&q=x&page=4"));
   assert.deepEqual(all.map((c) => c.text), ["Our requirements", "Text: x", "Type: VC firm", "Type: Angel"]);
-  assert.equal(viewHref(all[2].without), "/?q=x&type=angel");
-  assert.equal(viewHref(all[0].without), "/?view=all&q=x&type=vc&type=angel");
+  assert.equal(viewHref(all[2].without), "/?tab=checked&q=x&type=angel");
+  assert.equal(viewHref(all[0].without), "/?tab=checked&view=all&q=x&type=vc&type=angel");
 });
 
 test("AI answer: allowed filters are applied", () => {
   const r = ask({ filters: { stage: ["pre_seed"], ai: ["yes"], b2b: "yes", geography: ["global"], leads: ["yes"] }, text: null, not_used: [] });
-  assert.equal(viewHref(r!.view), "/?view=all&stage=pre_seed&ai=yes&b2b=yes&geography=global&leads=yes");
+  assert.equal(viewHref(r!.view), "/?tab=checked&view=all&stage=pre_seed&ai=yes&b2b=yes&geography=global&leads=yes");
   assert.deepEqual(r!.notUsed, []);
 });
 
