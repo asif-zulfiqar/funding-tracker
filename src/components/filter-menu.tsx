@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Icon } from "./icons";
 
 export interface Option {
   value: string;
@@ -9,14 +10,13 @@ export interface Option {
 
 const SEARCH_FROM = 12;
 
-/** A drop-down of checkboxes for one filter. Closes on Escape or a click outside. */
-export function FilterMenu({ label, options, selected, onChange }: { label: string; options: Option[]; selected: string[]; onChange: (values: string[]) => void }) {
+/** A button that opens a small window below it. Closes on Escape, or on a click or focus outside. */
+function DropDown({ label, active, children }: { label: string; active: number; children: ReactNode }) {
   const ref = useRef<HTMLDetailsElement>(null);
-  const [find, setFind] = useState("");
   const [alignRight, setAlignRight] = useState(false);
 
   useEffect(() => {
-    const close = (e: Event) => {
+    const onEvent = (e: Event) => {
       const menu = ref.current;
       if (!menu?.open) return;
       if (e instanceof KeyboardEvent) {
@@ -25,43 +25,75 @@ export function FilterMenu({ label, options, selected, onChange }: { label: stri
       } else if (menu.contains(e.target as Node)) return;
       menu.open = false;
     };
-    document.addEventListener("pointerdown", close);
-    document.addEventListener("keydown", close);
+    const events = ["pointerdown", "keydown", "focusin"];
+    for (const name of events) document.addEventListener(name, onEvent);
     return () => {
-      document.removeEventListener("pointerdown", close);
-      document.removeEventListener("keydown", close);
+      for (const name of events) document.removeEventListener(name, onEvent);
     };
   }, []);
 
-  // Near the right edge the list opens to the left. On small screens it sits at the bottom.
+  // Near the right edge it opens to the left. On small screens it sits at the bottom.
   const place = () => {
     const menu = ref.current;
     if (menu?.open) setAlignRight(menu.getBoundingClientRect().left + 260 > document.documentElement.clientWidth);
   };
 
+  return (
+    <details ref={ref} onToggle={place} className="relative flex-none">
+      <summary className={`filter ${active > 0 ? "on" : ""}`}>
+        {label}{active > 0 && ` (${active})`}<Icon name="down" />
+      </summary>
+      <div className="menu" style={alignRight ? { right: 0 } : { left: 0 }}>{children}</div>
+    </details>
+  );
+}
+
+/** Checkboxes for the values of one filter. */
+export function FilterMenu({ label, options, selected, onChange }: { label: string; options: Option[]; selected: string[]; onChange: (values: string[]) => void }) {
+  const [find, setFind] = useState("");
   const wanted = find.trim().toLowerCase();
   // A selected value that is not in the list (an old link) can still be unticked.
   const all = [...options, ...selected.filter((s) => !options.some((o) => o.value === s)).map((s) => ({ value: s, label: s }))];
   const shown = wanted ? all.filter((o) => o.label.toLowerCase().includes(wanted)) : all;
   const toggle = (value: string) => onChange(selected.includes(value) ? selected.filter((v) => v !== value) : [...selected, value]);
-
   return (
-    <details ref={ref} onToggle={place} className="relative">
-      <summary className={`btn list-none [&::-webkit-details-marker]:hidden ${selected.length > 0 ? "border-accent bg-accent-soft" : ""}`}>
-        {label}{selected.length > 0 && ` (${selected.length})`} <span aria-hidden>▾</span>
-      </summary>
-      <div className={`fixed inset-x-4 bottom-4 z-20 flex max-h-72 flex-col overflow-y-auto rounded-md border border-line bg-surface p-2 shadow-lg md:absolute md:inset-x-auto md:bottom-auto md:mt-1 md:w-60 ${alignRight ? "md:right-0" : "md:left-0"}`}>
-        {options.length > SEARCH_FROM && (
-          <input type="search" value={find} onChange={(e) => setFind(e.target.value)} aria-label={`Find in ${label}`} placeholder="Find…" className="field mb-1" />
-        )}
-        {shown.map((o) => (
-          <label key={o.value} className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-accent-soft">
-            <input type="checkbox" checked={selected.includes(o.value)} onChange={() => toggle(o.value)} className="accent-accent" />
-            {o.label}
-          </label>
-        ))}
-        {shown.length === 0 && <p className="px-2 py-1.5 text-sm text-muted">Nothing found</p>}
-      </div>
-    </details>
+    <DropDown label={label} active={selected.length}>
+      {options.length > SEARCH_FROM && (
+        <input type="search" value={find} onChange={(e) => setFind(e.target.value)} aria-label={`Find in ${label}`} placeholder="Find…" className="field mb-1 flex-none" />
+      )}
+      {shown.map((o) => (
+        <label key={o.value} className="option">
+          <input type="checkbox" checked={selected.includes(o.value)} onChange={() => toggle(o.value)} />
+          {o.label}
+        </label>
+      ))}
+      {/* Without values the menu was never filled; that says nothing about the records. */}
+      {options.length === 0 && <p className="px-2 py-1.5 text-muted">Filters are not ready yet</p>}
+      {options.length > 0 && shown.length === 0 && <p className="px-2 py-1.5 text-muted">Nothing found</p>}
+    </DropDown>
+  );
+}
+
+/** One filter that is typed: words or a date. */
+export function TypedFilter({ label, type, maxLength, value, onChange }: { label: string; type: "text" | "date"; maxLength?: number; value: string; onChange: (value: string) => void }) {
+  return (
+    <DropDown label={label} active={value ? 1 : 0}>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          onChange(String(new FormData(e.currentTarget).get("value") ?? ""));
+          const menu = e.currentTarget.closest("details")!;
+          menu.querySelector("summary")?.focus();
+          menu.open = false;
+        }}
+        className="grid gap-2 p-1.5"
+      >
+        <label className="grid gap-1.5">
+          {label}
+          <input key={value} name="value" type={type} maxLength={maxLength} defaultValue={value} className="field" />
+        </label>
+        <button type="submit" className="btn btn-primary">Apply</button>
+      </form>
+    </DropDown>
   );
 }

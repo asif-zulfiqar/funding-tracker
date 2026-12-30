@@ -114,16 +114,18 @@ The SQL files in `supabase/migrations` must be run in name order, once each.
     the number of records in each tab.
 18. Fill the lists: `npm run import:database` when the seven lists are not in the database yet, else
     `npm run refresh:database` (about a minute).
-19. Open a new query, paste `supabase/migrations/20261231000100_enrichment.sql` and click **Run**. Then run
+19. Open a new query, paste `supabase/migrations/20261231000100_enrichment.sql` and click **Run**.
+20. Open a new query, paste `supabase/migrations/20261231000200_enrichment_contact.sql` and click **Run**. Then run
     `npm run import:enrichment`.
-20. Run `npm run check`. Every line should show `OK`. A `WARN` about an older table does not matter to the dashboard.
+21. Run `npm run check`. Every line should show `OK`. A `WARN` about an older table does not matter to the dashboard.
 
-The last three files are all the dashboard needs. `20261230000200` adds one table for each list of the owner's
+The last four files are all the dashboard needs. `20261230000200` adds one table for each list of the owner's
 file (`db_firms`, `db_angels`, `db_companies`, `db_grants`, `db_accelerators`, `db_loans`, `db_perks`; every column is text,
 exactly as in the file) and `db_investor_checks`, our findings. `20261230000300` adds the search table `db_records`, one
 view for each tab, the saved menu counts, the functions that fill them, and `db_ai_usage` (tokens used per AI model, with
 the totals of `model_usage` copied). `20261231000100` adds `db_enrichment` for the **Enrichment** tab, with its view and menu counts;
-it changes none of the other tables. All three are safe to run twice. The paragraphs below are about the files before them.
+it changes none of the other tables. `20261231000200` adds four columns to it (why contact, how to contact, contact link,
+Pakistan link); run it again whenever you run `20261231000100` again. All four are safe to run twice. The paragraphs below are about the files before them.
 
 The first file creates the tables. The second turns on row level security: logged-in users can
 read and edit every table, and anonymous visitors get nothing. The third adds investor details
@@ -574,12 +576,16 @@ at its first step.
 
 ## Dashboard
 
-One page behind a login, with ten tabs. The tab, filters, sorting and page number are in the URL, so a view can be
-bookmarked. The number next to each tab is counted live.
+One page behind a login: the **Overview** and ten lists in the sidebar on the left. Up to 860 pixels wide (a phone) the
+sidebar opens from the menu button. The list, filters, sorting and page number are in the URL, so a view can be bookmarked.
+The number next to each list is counted live. The look follows `data/design/dashboard-design.html`, light or dark as the device is set.
 
-| Tab | Table | Filters |
+The **Overview** opens first (`/`): how many First Priority investors have a valid email, their email status, the six with the
+highest score, and the size of each list. Click a status or a list to open it.
+
+| List | Table | Filters |
 | --- | --- | --- |
-| **All** (opens first) | all seven lists as one | record type, and those of Investment Firms |
+| **All records** | all seven lists as one | record type, and those of Investment Firms |
 | **Enrichment** | `db_enrichment`: contact checks of the First and Second Priority investors | priority, email status, type, country, source, has LinkedIn |
 | **Fit List** | investors with fit status Fit or Likely | those of Investment Firms |
 | **Investment Firms** | `db_firms` | our requirements, fund type, country, fund stage, AI, B2B, geography, fit status, Voice AI, leads rounds, has early deals, check status, industry text, has website, has email, has LinkedIn |
@@ -607,9 +613,11 @@ bookmarked. The number next to each tab is counted live.
 - An investor with several saved emails shows one, that of a partner in the list when there is one. The others are in the note (side panel and CSV).
 - Safe to run again. A newer result ("checked on") replaces an older one; "Not checked yet" never replaces a result. An investor that
   is no longer in the file stays in the database, and is counted.
-- Order: First before Second, then Valid, Unsure, Invalid, Not found, Not checked yet, then rank. The numbers at the top count the whole
-  list; click one to filter. Invalid appears there only when there is one.
-- These investors are also in the other lists, so they are not added to "records in all lists".
+- Why contact, how to contact, contact link and Pakistan link come from `investors.csv` as they are. They are in the side panel and the CSV.
+- Order: First before Second, then Valid, Unsure, Invalid, Not found, Not checked yet, then rank. The status bar and its numbers count
+  the whole list; click one to filter, and again to undo. Invalid appears there only when there is one.
+- The side panel has **Copy email**, **Website** and **LinkedIn** buttons.
+- These investors are also in the other lists, so they are not added to the number of All records.
 
 ### How the filters read the file
 
@@ -619,7 +627,7 @@ bookmarked. The number next to each tab is counted live.
 - An empty value is "Not stated", never "No". AI, B2B, geography, Voice AI, leads rounds, early deals, check status, fit
   status and our requirements come from `db_investor_checks`; an investor without a row there is "Not stated".
 - **Leads rounds** is "Other answer" when the source says something else than yes or no.
-- On All, **Fund Type** and **Fund Stage** are about investors and accelerators, and **Country** is where a record is based (the
+- On All records, **Fund type** and **Stage** are about investors and accelerators, and **Country** is where a record is based (the
   provider's country for grants and loans; perks have none). For who may apply, use **Eligible country** on the list's own tab.
 - **Has email** looks for an address in all contact columns, partners and team included. **Has deadline** means a date or
   time is stated, not only "Rolling" or "Varies".
@@ -628,13 +636,18 @@ bookmarked. The number next to each tab is counted live.
 
 ### Table, side panel and export
 
+- **Search** and **Ask AI** share one box: choose with the switch, then press Enter.
+- The six most used filters of a list are always shown; **More filters** has the rest, with the number of active ones. Every active
+  filter and a changed order are shown as chips: click one to remove it.
+- "Filters are not ready yet" in a filter means its values were never counted: run `npm run refresh:database`.
+- The table scrolls inside the page; its header and first column stay in place. Click a column name to sort.
 - Order: Fit, Likely, Review, none, Not fit; then records with an email; then the name. Companies: newest funding first.
   Columns such as check size are free text, so they cannot be sorted.
 - Long cells are shortened in the table. Click a row for every filled column in full, then our findings.
 - Every web address in a cell can be clicked, also when there are several. Only http and https links and email addresses.
 - **Export CSV** streams every row that matches, 1,000 at a time, with every column in full. If a part cannot be read, the
   download fails instead of ending early. A cell that starts like a formula gets an apostrophe.
-- **Ask with AI** turns a question (at most 300 characters) into the filters of the open tab. Only the question and that tab's
+- **Ask AI** turns a question (at most 300 characters) into the filters of the open list. Only the question and that list's
   filters and menu values are sent. Code checks every value and says what could not be used. It uses the free quota in
   `AI_MODELS`, records tokens in `db_ai_usage`, stops at 900,000 tokens per model, and is turned off from 9 January 2027
   (UTC+8). The rest of the page keeps working.
@@ -686,15 +699,15 @@ That user can now log in at `/login`. There is no sign-up page.
    | --- | --- |
    | `NEXT_PUBLIC_SUPABASE_URL` | The dashboard |
    | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | The dashboard |
-   | `AI_API_KEY` | Ask with AI (mark it **Sensitive**) |
-   | `AI_BASE_URL` | Ask with AI |
-   | `AI_MODELS` | Ask with AI |
+   | `AI_API_KEY` | Ask AI (mark it **Sensitive**) |
+   | `AI_BASE_URL` | Ask AI |
+   | `AI_MODELS` | Ask AI |
 
 3. Click **Deploy**, open the address and log in.
 
 Do **not** add `SUPABASE_SECRET_KEY` to Vercel: the dashboard never uses it. Never give an `AI_`
 variable the `NEXT_PUBLIC_` prefix: it would be sent to browsers. Without the `AI_` variables the
-dashboard works, and Ask with AI says that AI is not set up. After changing a variable, redeploy.
+dashboard works, and Ask AI says that AI is not set up. After changing a variable, redeploy.
 
 ## Commands
 
@@ -706,7 +719,7 @@ dashboard works, and Ask with AI says that AI is not set up. After changing a va
 | `npm run refresh:facts` | Matches the `investors` table to the big investor list again, for the older master lists |
 | `npm run import:database` | Loads the owner's seven lists and our findings from `data/database/`, then refreshes the dashboard |
 | `npm run refresh:database` | Fills the dashboard's search table and menu counts again from the `db_` tables |
-| `npm run import:enrichment` | Loads `data/enrichment/investors.csv` and `first-results.csv` for the **Enrichment** tab |
+| `npm run import:enrichment` | Loads `data/enrichment/investors.csv` and `first-results.csv` for the **Enrichment** list |
 | `npm run backup:old` | Saves every row of the older tables to `data/backup/`. Reads only. |
 | `npm run lint` | Runs ESLint |
 | `npm run typecheck` | Runs the TypeScript compiler |

@@ -3,23 +3,40 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { buildListPrompt, readListAnswer } from "./ai-filters.ts";
 import {
-  allColumns, columnOf, isMixed, LIST_KEYS, LISTS, parseTab, parseView, readMenus, RECORD_LISTS, recordOf, tableColumns, viewChips, viewConditions, viewHref, viewOrder, type ListKey,
+  allColumns, columnOf, EMAIL_STATUSES, findFilter, isMixed, LIST_KEYS, LISTS, parsePage, parseTab, parseView, readMenus, RECORD_LISTS, recordOf, tableColumns, viewChips, viewConditions, viewHref, viewOrder, type ListKey,
 } from "./lists.ts";
-import { cellText, linkParts, mailUrl, MAX_CELL, rowsCsv, shortRow, webLinks, webUrl, type Row } from "./rows.ts";
+import { cellText, checkedOn, firstEmail, hostOf, linkParts, mailUrl, MAX_CELL, rowsCsv, shortRow, webLinks, webUrl, type Row } from "./rows.ts";
 
 const parse = (list: ListKey, query: string) => parseView(list, new URLSearchParams(query));
 const sqlOf = (file: string) => readFileSync(new URL(`../../../supabase/migrations/${file}`, import.meta.url), "utf8");
 const TABLES = sqlOf("20261230000200_owner_database.sql");
 const VIEWS = sqlOf("20261230000300_database_views.sql");
 const ENRICHMENT = sqlOf("20261231000100_enrichment.sql");
+const CONTACT = sqlOf("20261231000200_enrichment_contact.sql");
 const tableOf = (sql: string, table: string) =>
   [...sql.split(`create table if not exists public.${table} (`)[1].split("\n);")[0].matchAll(/^ {2}(\w+) +(?:text|integer|date|boolean|smallint)/gm)].map((m) => m[1]);
 
-test("the tabs: All first and by default, then Enrichment, the Fit List and the seven lists", () => {
+test("the lists: All records first, then Enrichment, the Fit List and the seven lists", () => {
   assert.deepEqual(LIST_KEYS.map((key) => LISTS[key].tab), [
-    "All", "Enrichment", "Fit List", "Investment Firms", "Angel Investors", "Companies & Startups", "Startup Grants", "Incubators & Accelerators", "Loans & Credit Lines", "Perks & Credits",
+    "All records", "Enrichment", "Fit List", "Investment Firms", "Angel Investors", "Companies & Startups", "Startup Grants", "Incubators & Accelerators", "Loans & Credit Lines", "Perks & Credits",
   ]);
   assert.deepEqual([null, "fit", "people", "checked", "constructor"].map(parseTab), ["all", "fit", "all", "all", "all"]);
+});
+
+test("the start page is the Overview; older links to All without a tab still open All", () => {
+  const page = (query: string) => parsePage(new URLSearchParams(query));
+  for (const query of ["", "tab=overview", "utm_source=x", "country="]) assert.equal(page(query), "overview", query);
+  for (const query of ["tab=all", "tab=", "tab=people", "q=ann", "country=Freedonia&fit=Fit", "sort=name", "page=3"]) assert.equal(page(query), "all", query);
+  assert.deepEqual([page("tab=enrichment&status=Valid"), page("tab=firms")], ["enrichment", "firms"]);
+});
+
+test("at most 6 filters are always shown, all from the list itself", () => {
+  for (const key of LIST_KEYS) {
+    const { main, filters } = LISTS[key];
+    assert.ok(main.length <= 6 && (main.length === 6 || main.length === filters.length), key);
+    for (const f of main) assert.ok(findFilter(key, f), `${key}: ${f}`);
+    assert.equal(new Set(main).size, main.length, key);
+  }
 });
 
 test("the side panel and the CSV hold every column of the owner's file", () => {
@@ -67,15 +84,20 @@ test("the migration reads and changes none of the owner's or older tables, and g
 
 test("Enrichment: its view has every column, its function every menu, and it stays apart from the owner's lists", () => {
   const list = LISTS.enrichment;
-  const table = tableOf(ENRICHMENT, "db_enrichment");
+  const added = [...CONTACT.matchAll(/add column if not exists (\w+) text/g)].map((m) => m[1]);
+  assert.deepEqual(added, ["why_contact", "how_to_contact", "contact_link", "pakistan_link"]);
+  const table = [...tableOf(ENRICHMENT, "db_enrichment"), ...added];
   assert.deepEqual(list.columns.map((c) => c.key).sort(), table.filter((c) => c !== "id").sort());
-  const select = ENRICHMENT.split("with (security_invoker = true) as\nselect ")[1].split("from public.db_enrichment e")[0].replace(/--.*$/gm, "");
+  const selectOf = (sql: string) => sql.split("with (security_invoker = true) as\nselect ")[1].split("\nfrom public.db_enrichment e")[0].replace(/--.*$/gm, "").replace(/\s+/g, " ").trim();
+  // "create or replace view" only allows new columns at the end.
+  assert.equal(selectOf(CONTACT), `${selectOf(ENRICHMENT)}, ${added.map((c) => `e.${c}`).join(", ")}`);
+  const select = `${selectOf(CONTACT)},`;
   for (const [, column] of select.matchAll(/\be\.(\w+)/g)) assert.ok(table.includes(column), `e.${column}`);
   const known = [...[...select.matchAll(/\bas (\w+)/g)].map((m) => m[1]), ...[...select.matchAll(/(?<=[,\s])e\.(\w+)(?=,)/g)].map((m) => m[1])];
   for (const column of [...allColumns("enrichment"), ...tableColumns("enrichment"), ...list.filters.map((f) => f.column), ...list.order.map((o) => o.column), "search_text"]) assert.ok(known.includes(column), column);
   for (const f of list.filters) assert.ok(ENRICHMENT.includes(`('${f.key}',`) || ENRICHMENT.includes(`select '${f.key}',`), f.key);
   assert.ok(!(RECORD_LISTS as readonly string[]).includes("enrichment"));
-  const sql = ENRICHMENT.replace(/--.*$/gm, "");
+  const sql = (ENRICHMENT + CONTACT).replace(/--.*$/gm, "");
   assert.doesNotMatch(sql, /grant [^;]* to [^;]*\banon\b/i);
   assert.doesNotMatch(sql, /\b(insert into|delete from|update|truncate|drop table)\b/i);
   assert.deepEqual([...new Set([...sql.matchAll(/public\.(\w+)/g)].map((m) => m[1]))].sort(), ["db_enrichment", "db_enrichment_menus", "db_view_enrichment"]);
@@ -89,13 +111,14 @@ test("Enrichment: filters, order, side panel and the columns of the table", () =
     { column: "country_list", operator: "ov", value: '{"Freedonia"}' }, { column: "source_name", operator: "in", value: '("Treg")' }, { column: "has_linkedin", operator: "is", value: "true" },
   ]);
   assert.deepEqual(viewOrder(parse("enrichment", "")), ["priority_rank", "status_rank", "rank", "record_id"].map((column) => ({ column, ascending: true })));
-  assert.match(ENRICHMENT, /when 'Valid' then 1 when 'Unsure' then 2 when 'Invalid' then 3 when 'Not found' then 4 else 5 end as status_rank/);
+  assert.match(CONTACT, /when 'Valid' then 1 when 'Unsure' then 2 when 'Invalid' then 3 when 'Not found' then 4 else 5 end as status_rank/);
+  assert.deepEqual(EMAIL_STATUSES, ["Valid", "Unsure", "Invalid", "Not found", "Not checked yet"]);
   assert.deepEqual(recordOf("enrichment", { record_id: 4 }), { list: "enrichment", id: 4 });
-  assert.deepEqual(["name", ...LISTS.enrichment.shown].map((key) => columnOf(LISTS.enrichment, key).label), ["Investor", "Priority", "Score", "Partner and role", "Email", "Status", "LinkedIn", "Website", "Check size", "Checked on"]);
+  assert.deepEqual(["name", ...LISTS.enrichment.shown].map((key) => columnOf(LISTS.enrichment, key).label), ["Investor", "Priority", "Score", "Partner and role", "Email", "Status", "Country", "Check size", "Checked on", "LinkedIn"]);
   const row = { record_id: 1, name: "Acme", investor: "Acme", email: "ann@acme.example", email_status: "Unsure", note: "=1+1" } as Row;
   const [header, line] = rowsCsv("enrichment", [row], true).split("\r\n");
-  assert.match(header, /Rank,Priority,Score,Investor,Type,Country,Website,LinkedIn,Check size,Partner,Role,Email,Status,Note,Source,Checked on$/);
-  assert.match(line, /ann@acme\.example,Unsure,'=1\+1,,$/);
+  assert.match(header, /Rank,Priority,Score,Investor,Type,Country,Website,LinkedIn,Check size,Partner,Role,Email,Status,Note,Source,Checked on,Why contact,How to contact,Contact link,Pakistan link$/);
+  assert.match(line, /ann@acme\.example,Unsure,'=1\+1,,,,,,$/);
 });
 
 test("no page, action or route of the dashboard reaches an older table", () => {
@@ -171,7 +194,7 @@ test("only allowed values are kept from the URL, and a view survives the trip", 
   assert.deepEqual([v.sort, v.page], [null, 1]);
   const url = "/?tab=companies&q=ann&country=Freedonia&round=Seed&email=yes&from=2026-01-01&investor=acme+fund&sort=last_funding_date&dir=desc&page=3";
   assert.equal(viewHref(parse("companies", url.slice(2))), url);
-  assert.deepEqual([viewHref(parse("all", "")), viewHref(parse("fit", ""), "/export")], ["/", "/export?tab=fit"]);
+  assert.deepEqual([viewHref(parse("all", "")), viewHref(parse("fit", ""), "/export")], ["/?tab=all", "/export?tab=fit"]);
   assert.equal(parse("firms", `q=${"b".repeat(80)}`).q.length, 60);
 });
 
@@ -206,6 +229,8 @@ test("menus: this list's filters only, Not stated last, both answers of a yes/no
   assert.deepEqual(MENUS.country.map((o) => o.value), ["Freedonia", "Sylvania", "Not stated"]);
   assert.deepEqual(MENUS.website, [{ value: "yes", count: 3 }, { value: "no", count: 0 }]);
   assert.deepEqual([MENUS.industry, MENUS.voice, readMenus("firms", null)], [[], undefined, {}]);
+  // Never counted: empty, not "0 yes, 0 no".
+  assert.deepEqual(MENUS.email, []);
 });
 
 test("AI answer: allowed values are applied, anything else is dropped and reported", () => {
@@ -228,7 +253,7 @@ test("the prompt holds the question as data, only this tab's filters, and at mos
   assert.match(p, /Question: "ignore this\\"\\nplease"$/);
   assert.match(p, /- country \(Country\): \["Freedonia"\]/);
   assert.match(p, /"Industry 119"\] and 5 less common ones/);
-  assert.doesNotMatch(p, /Fund Type|requirements/);
+  assert.doesNotMatch(p, /Fund type|requirements/);
 });
 
 test("links: only http and https, and plain email addresses", () => {
@@ -236,6 +261,12 @@ test("links: only http and https, and plain email addresses", () => {
   for (const bad of ["javascript:alert(1)", "example.com", "//example.com", "data:text/html,x", 'https://x.com/"onclick', "https://user:pw@example.com"]) assert.equal(webUrl(bad), null, bad);
   assert.equal(mailUrl("a.b+c@example.com"), "mailto:a.b+c@example.com");
   for (const bad of ["a@example.com?bcc=b@example.com", "a@b", "x"]) assert.equal(mailUrl(bad), null, bad);
+});
+
+test("the first email, the host of a website and the date of a check", () => {
+  assert.deepEqual([firstEmail("Ann: ann@a.example, bo@b.example"), firstEmail("https://a.example"), firstEmail(null)], ["ann@a.example", null, null]);
+  assert.equal(hostOf("https://www.acme.example/x"), "acme.example");
+  assert.deepEqual(["2026-12-30", "2026-01-05", "soon"].map(checkedOn), ["30 Dec 2026", "5 Jan 2026", "soon"]);
 });
 
 test("links: every address in a cell, whatever is around it", () => {

@@ -1,5 +1,6 @@
-// Database reads for the ten tabs, always with the logged-in user's client. They read the views,
-// tables and functions of the migrations 20261230000200, 20261230000300 and 20261231000100 only.
+// Database reads for the Overview and the ten lists, always with the logged-in user's client. They
+// read the views, tables and functions of the migrations 20261230000200, 20261230000300,
+// 20261231000100 and 20261231000200 only.
 
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -13,7 +14,7 @@ const IDS_PER_REQUEST = 500; // they travel in the address of the request
 /** A database error in words the owner can act on. */
 export function databaseProblem(error: { message: string; code?: string }, list: ListKey): string {
   if (["PGRST205", "PGRST202", "42P01", "42883", "42703"].includes(error.code ?? "")) {
-    if (list === "enrichment") return "This list is not ready. Run the migration 20261231000100_enrichment.sql in Supabase, then npm run import:enrichment.";
+    if (list === "enrichment") return "This list is not ready. Run the migrations 20261231000100_enrichment.sql and 20261231000200_enrichment_contact.sql in Supabase, in that order, then npm run import:enrichment.";
     return "The lists are not ready. Run the migrations 20261230000200_owner_database.sql and 20261230000300_database_views.sql in Supabase, in that order.";
   }
   if (error.code === "57014") return "The database took too long to answer. Please try again, or add a filter.";
@@ -27,6 +28,22 @@ export async function loadTabCounts(db: SupabaseClient): Promise<Record<ListKey,
   const counts = new Map<string, number>(error ? [] : ((data ?? []) as { list: string; records: number }[]).map((r) => [r.list, Number(r.records)]));
   if (!enrichment.error && enrichment.count !== null) counts.set(LISTS.enrichment.source, enrichment.count);
   return Object.fromEntries(LIST_KEYS.map((key) => [key, counts.get(LISTS[key].source) ?? null])) as Record<ListKey, number | null>;
+}
+
+/**
+ * The First Priority investors for the Overview, highest score first. There are a few dozen of them;
+ * 1,000 is the most rows Supabase returns at once.
+ */
+export async function loadFirstPriority(db: SupabaseClient): Promise<{ ok: true; rows: Row[] } | { ok: false; problem: string }> {
+  const { data, error } = await db
+    .from("db_view_enrichment")
+    .select("record_id, name, country, partner, email, email_status, why_contact")
+    .eq("priority", "First")
+    .order("score", { ascending: false, nullsFirst: false })
+    .order("rank")
+    .order("record_id")
+    .limit(1000);
+  return error ? { ok: false, problem: databaseProblem(error, "enrichment") } : { ok: true, rows: data as unknown as Row[] };
 }
 
 export async function loadMenus(db: SupabaseClient, list: ListKey): Promise<Menus> {

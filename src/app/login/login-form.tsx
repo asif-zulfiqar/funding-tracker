@@ -9,15 +9,15 @@ export function LoginForm() {
   const [state, action, pending] = useActionState(login, START);
   return (
     <form action={action} className="flex flex-col gap-4">
-      <label className="flex flex-col gap-1 text-sm font-medium">
+      <label className="grid gap-1.5 font-medium">
         Email
-        <input name="email" type="email" autoComplete="username" required maxLength={254} defaultValue={state.email} className="field" />
+        <input name="email" type="email" autoComplete="username" required maxLength={254} defaultValue={state.email} className="field font-normal" />
       </label>
-      <label className="flex flex-col gap-1 text-sm font-medium">
+      <label className="grid gap-1.5 font-medium">
         Password
-        <input name="password" type="password" autoComplete="current-password" required maxLength={200} className="field" />
+        <input name="password" type="password" autoComplete="current-password" required maxLength={200} className="field font-normal" />
       </label>
-      {state.problem && <p role="alert" className="text-sm text-bad">{state.problem}</p>}
+      {state.problem && <p role="alert" className="text-bad">{state.problem}</p>}
       <button type="submit" disabled={pending} className="btn btn-primary">{pending ? "Logging in…" : "Log in"}</button>
     </form>
   );

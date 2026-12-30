@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { buildEnrichment, keepResults, readOwners, saveEnrichment, totals, type EnrichmentRow } from "./enrichment.ts";
+import { buildEnrichment, keepResults, NEW_COLUMNS, readOwners, saveEnrichment, totals, type EnrichmentRow } from "./enrichment.ts";
 
 // All investors, people and addresses here are made up.
-const INVESTORS = `rank,priority,score,investor,type,country,website,partners,role,partner_emails,partner_email_names,general_email,linkedin,check_size,next_step
-1,First,90,Acme Fund,VC firms,"Freedonia, Sylvania",https://acme.example,"Ann Lee, Bo Ray",General Partners,,,,https://linkedin.example/acme,$100K,2. Find the email
+const INVESTORS = `rank,priority,score,investor,type,country,website,partners,role,partner_emails,partner_email_names,general_email,linkedin,check_size,next_step,why_contact,how_to_contact,contact_link,pakistan_link
+1,First,90,Acme Fund,VC firms,"Freedonia, Sylvania",https://acme.example,"Ann Lee, Bo Ray",General Partners,,,,https://linkedin.example/acme,$100K,2. Find the email,"Acme led the Seed round of Widget, in 2026.",Application form,https://acme.example/apply,Based in Freedonia
 2,First,80,Beta Fund,VC firms,Freedonia,https://beta.example,Cy Fox,CEO,"di@beta.example, ed@beta.example","Di Orr: di@beta.example, Ed Poe: ed@beta.example",,,,1. Check the email
 3,Second,,Gamma Fund,,,,Flo Kay,Partner,"gus@gamma.example, flo@gamma.example","Gus Hill: gus@gamma.example, Flo Kay: flo@gamma.example",hello@gamma.example,,,1. Check the email
 4,Second,50,Delta Fund,,,,Hal Moe,Partner,x@delta.example,x@delta.example,,,,1. Check the email
@@ -26,6 +26,13 @@ test("a finished check: names and roles come from the investor list when it has 
   assert.deepEqual(contact(rows[1]), ["Ed Poe", null, "ed@beta.example", "Valid", "Our database", "2026-12-30", "Not the partner in our list. Role not known"]);
   assert.deepEqual(contact(rows[5]), [null, null, null, "Not found", null, "2026-12-30", "No partner found"]);
   assert.deepEqual([rows[0].rank, rows[0].score, rows[0].country, rows[2].score, rows[2].type], [1, 90, "Freedonia, Sylvania", null, null]);
+});
+
+test("why and how to contact an investor come from the file as they are; an empty cell is null", () => {
+  const reasons = (r: EnrichmentRow) => NEW_COLUMNS.map((c) => r[c]);
+  assert.deepEqual(reasons(rows[0]), ["Acme led the Seed round of Widget, in 2026.", "Application form", "https://acme.example/apply", "Based in Freedonia"]);
+  assert.deepEqual(reasons(rows[1]), [null, null, null, null]);
+  assert.throws(() => buildEnrichment(INVESTORS.replace("why_contact", "reason"), HEADER), /missing column\(s\) why_contact/);
 });
 
 test("without a check a saved email is Not checked yet, with its owner's name, never Valid", () => {
@@ -66,10 +73,12 @@ test("totals for each priority and status", () => {
 test("saving: twice gives the same rows; a missing table names the migration", async () => {
   let saved: EnrichmentRow[] = [];
   let missing = false;
+  let old = false;
   const db = {
     from: () => ({
       select: () => ({ order: () => ({ range: async (from: number, to: number) => (missing ? { data: null, error: { code: "PGRST205", message: "x" } } : { data: saved.slice(from, to + 1), error: null }) }) }),
       upsert: async (all: EnrichmentRow[]) => {
+        if (old) return { error: { code: "PGRST204", message: "x" } };
         saved = [...saved.filter((s) => !all.some((r) => r.investor === s.investor)), ...all];
         return { error: null };
       },
@@ -85,6 +94,8 @@ test("saving: twice gives the same rows; a missing table names the migration", a
   await saveEnrichment(db, buildEnrichment(INVESTORS, HEADER), (line) => lines.push(line));
   assert.equal(lines[3], "3 saved result(s) kept: the files have none for them, or an older one");
   assert.deepEqual(lines.slice(4), totals(rows));
+  old = true;
+  await assert.rejects(saveEnrichment(db, rows, () => {}), /Run migration 20261231000200/);
   missing = true;
   await assert.rejects(saveEnrichment(db, rows, () => {}), /Run migration 20261231000100/);
 });

@@ -5,6 +5,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { parseCsv } from "../../../shared/lib/csv.ts";
 
 export const ENRICHMENT_MIGRATION = "20261231000100";
+/** Adds NEW_COLUMNS. */
+export const CONTACT_MIGRATION = "20261231000200";
+export const NEW_COLUMNS = ["why_contact", "how_to_contact", "contact_link", "pakistan_link"] as const;
 export const NOT_CHECKED = "Not checked yet";
 export const EMAIL_STATUSES = ["Valid", "Unsure", "Invalid", "Not found", NOT_CHECKED] as const;
 export const PRIORITIES = ["First", "Second"] as const;
@@ -31,6 +34,10 @@ export interface EnrichmentRow extends Contact {
   website: string | null;
   linkedin: string | null;
   check_size: string | null;
+  why_contact: string | null;
+  how_to_contact: string | null;
+  contact_link: string | null;
+  pakistan_link: string | null;
 }
 export type SavedContact = Contact & { investor: string };
 
@@ -66,7 +73,7 @@ export function readOwners(text: string | null): { email: string; owner: string 
   });
 }
 
-const INVESTOR_COLUMNS = ["rank", "priority", "score", "investor", "type", "country", "website", "partners", "role", "partner_emails", "partner_email_names", "general_email", "linkedin", "check_size"] as const;
+const INVESTOR_COLUMNS = ["rank", "priority", "score", "investor", "type", "country", "website", "partners", "role", "partner_emails", "partner_email_names", "general_email", "linkedin", "check_size", ...NEW_COLUMNS] as const;
 const RESULT_COLUMNS = ["investor", "partner", "role", "email", "status", "email source", "checked on", "what is still missing"] as const;
 
 /** One row for each investor of the first file, with its result from the second one when it has one. */
@@ -89,6 +96,7 @@ export function buildEnrichment(investorsCsv: string, resultsCsv: string): Enric
       priority: oneOf(i.priority, PRIORITIES, `${i.investor}: priority`),
       score: i.score ? wholeNumber(i.score, `${i.investor}: score`) : null,
       investor: i.investor, type: i.type, country: i.country, website: i.website, linkedin: i.linkedin, check_size: i.check_size,
+      why_contact: i.why_contact, how_to_contact: i.how_to_contact, contact_link: i.contact_link, pakistan_link: i.pakistan_link,
       ...(result ? checkedContact(i, result) : savedContact(i)),
     };
   });
@@ -183,6 +191,7 @@ async function readSaved(db: SupabaseClient): Promise<(SavedContact & { priority
 export async function saveEnrichment(db: SupabaseClient, rows: readonly EnrichmentRow[], log: (line: string) => void): Promise<void> {
   const next = keepResults(rows, await readSaved(db));
   const { error } = await db.from("db_enrichment").upsert(next.rows, { onConflict: "investor" });
+  if (error?.code === "PGRST204" || error?.code === "42703") throw new Error(`db_enrichment has no column for ${NEW_COLUMNS.join(", ")}. Run migration ${CONTACT_MIGRATION}_enrichment_contact.sql.`);
   if (error) throw new Error(`db_enrichment: ${error.message || error.code}`);
   if (next.kept > 0) log(`${next.kept} saved result(s) kept: the files have none for them, or an older one`);
   const now = await readSaved(db);

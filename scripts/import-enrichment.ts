@@ -1,7 +1,8 @@
 // npm run import:enrichment
 // Loads the owner's First and Second Priority investors (data/enrichment/investors.csv) and the
 // finished contact checks (data/enrichment/first-results.csv) into db_enrichment, for the
-// "Enrichment" tab. Run migration 20261231000100_enrichment.sql first. Safe to run again: a newer
+// "Enrichment" list. Run the migrations 20261231000100_enrichment.sql and
+// 20261231000200_enrichment_contact.sql first. Safe to run again: a newer
 // result replaces an older one, and "Not checked yet" never replaces a result. No web, no AI.
 
 import { existsSync, readFileSync } from "node:fs";

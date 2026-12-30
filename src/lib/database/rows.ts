@@ -79,3 +79,18 @@ export function rowsCsv(list: ListKey, rows: readonly Row[], first: boolean): st
   if (first) return toCsv([columns.map((c) => c.label), ...lines]);
   return lines.length > 0 ? toCsv(lines).slice(1) : "";
 }
+
+/** The first email address in a cell. */
+export function firstEmail(value: string | null): string | null {
+  return linkParts(value ?? "").find((p) => p.href?.startsWith("mailto:"))?.text ?? null;
+}
+
+/** "https://www.acme.example/x" -> "acme.example" */
+export const hostOf = (url: string): string => new URL(url).hostname.replace(/^www\./, "");
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/** A date of our own checks: "2026-12-30" -> "30 Dec 2026". Anything else stays as it is. */
+export function checkedOn(value: string): string {
+  const [, year, month, day] = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value) ?? [];
+  return MONTHS[Number(month) - 1] ? `${Number(day)} ${MONTHS[Number(month) - 1]} ${year}` : value;
+}

@@ -6,7 +6,7 @@
 
 import { createClient } from "@supabase/supabase-js";
 import { TABLES, type TableName } from "../shared/constants.ts";
-import { ENRICHMENT_MIGRATION, totals } from "./lib/database/enrichment.ts";
+import { CONTACT_MIGRATION, ENRICHMENT_MIGRATION, NEW_COLUMNS, totals } from "./lib/database/enrichment.ts";
 import { DATABASE_TABLES } from "./lib/database/refresh.ts";
 import { resolveModel } from "../shared/lib/collect/dashscope.ts";
 import { checkBaseUrl, FREE_SEARCH_CUTOFF, isPastFreeCutoff } from "../shared/lib/collect/guards.ts";
@@ -130,6 +130,11 @@ for (const table of [...DATABASE_TABLES, "db_investor_checks"]) {
   if (error) fail(`db_enrichment: ${error.message || error.code}. Run migration ${ENRICHMENT_MIGRATION}.`);
   else if (data.length === 0) warn("db_enrichment is empty; run npm run import:enrichment");
   else for (const line of totals(data as { priority: string; email_status: string }[])) ok(`db_enrichment, ${line}`);
+
+  const { count, error: missing } = await admin.from("db_enrichment").select(NEW_COLUMNS.join(", "), { count: "exact" }).not("why_contact", "is", null).limit(1);
+  if (missing) fail(`db_enrichment (${NEW_COLUMNS.join(", ")}): ${missing.message || missing.code}. Run migration ${CONTACT_MIGRATION}.`);
+  else if (!count) warn("db_enrichment has no reasons to contact yet; run npm run import:enrichment");
+  else ok(`db_enrichment, why_contact filled for ${count}`);
 }
 
 console.log("\nOlder tables, for the older scripts (secret key)");
