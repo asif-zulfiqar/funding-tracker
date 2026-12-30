@@ -91,7 +91,7 @@ let runner: ModelRunner;
 try {
   runner = (await ModelRunner.create({ config: aiConfig, maxTokens: args.maxTokens, readDb: db, testMode: false })).runner;
 } catch (error) {
-  fail(`${errorText(error)}. Run migration 20261224000100_model_usage.sql.`);
+  fail(`${errorText(error)}. Run migration 20261230000300_database_views.sql.`);
 }
 
 let firms;

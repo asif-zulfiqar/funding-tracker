@@ -2,17 +2,14 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { InvestorBrowser } from "@/components/investor-browser";
-import { MasterBrowser } from "@/components/master-browser";
+import { ListBrowser } from "@/components/list-browser";
 import { getSession, type Session } from "@/lib/auth";
-import { loadDashboard } from "@/lib/investors/data";
-import { parseView, toParams } from "@/lib/investors/filters";
-import { loadMaster, loadTabCounts } from "@/lib/master/data";
-import { LIST_KEYS, LISTS, parseMaster, parseTab, type Tab } from "@/lib/master/lists";
+import { loadList, loadTabCounts } from "@/lib/database/data";
+import { LIST_KEYS, LISTS, parseTab, parseView, type ListKey } from "@/lib/database/lists";
 import { logout } from "./actions";
 
-// "Enrich with AI" waits at least 2 seconds between page requests, so it can take a while.
-export const maxDuration = 300;
+// "Ask with AI" may try more than one model.
+export const maxDuration = 60;
 
 export default function Home({ searchParams }: PageProps<"/">) {
   return (
@@ -33,7 +30,8 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/">, "searchParams">)
   await connection();
   const session = await getSession();
   if (!session) redirect("/login");
-  const params = toParams(await searchParams);
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(await searchParams)) for (const v of [value ?? []].flat()) params.append(key, v);
   const tab = parseTab(params.get("tab"));
   const [counts, content] = await Promise.all([loadTabCounts(session.db), loadTab(session, tab, params)]);
   return (
@@ -44,23 +42,18 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/">, "searchParams">)
   );
 }
 
-async function loadTab({ db }: Session, tab: Tab, params: URLSearchParams) {
-  if (tab === "checked") {
-    const result = await loadDashboard(db, parseView(params));
-    return result.ok ? <InvestorBrowser {...result.data} /> : <Problem title="The investors could not be loaded." text={result.problem} />;
-  }
-  const result = await loadMaster(db, parseMaster(tab, params));
-  return result.ok ? <MasterBrowser key={tab} {...result.data} /> : <Problem title="This list could not be loaded." text={result.problem} />;
+async function loadTab({ db }: Session, tab: ListKey, params: URLSearchParams) {
+  const result = await loadList(db, parseView(tab, params));
+  return result.ok ? <ListBrowser key={tab} {...result.data} /> : <Problem title="This list could not be loaded." text={result.problem} />;
 }
 
-function Tabs({ open, counts }: { open: Tab; counts: Record<Tab, number | null> }) {
+function Tabs({ open, counts }: { open: ListKey; counts: Record<ListKey, number | null> }) {
   const number = (n: number | null) => (n === null ? "–" : n.toLocaleString("en-US"));
-  const tabs: { key: Tab; label: string }[] = [...LIST_KEYS.map((key) => ({ key, label: LISTS[key].tab })), { key: "checked", label: "AI-checked" }];
   return (
     <div className="flex flex-col gap-3">
       <p><strong className="text-2xl font-semibold tabular-nums">{number(counts.all)}</strong> <span className="text-sm text-muted">records in all lists</span></p>
       <nav aria-label="Lists" className="flex gap-1 overflow-x-auto border-b border-line">
-        {tabs.map(({ key, label }) => (
+        {LIST_KEYS.map((key) => (
           <Link
             key={key}
             href={key === "all" ? "/" : `/?tab=${key}`}
@@ -68,7 +61,7 @@ function Tabs({ open, counts }: { open: Tab; counts: Record<Tab, number | null> 
             aria-current={key === open ? "page" : undefined}
             className={`border-b-2 px-3 py-2 text-sm whitespace-nowrap ${key === open ? "border-accent font-medium" : "border-transparent text-muted hover:text-foreground"}`}
           >
-            {label} <span className="text-xs tabular-nums">{number(counts[key])}</span>
+            {LISTS[key].tab} <span className="text-xs tabular-nums">{number(counts[key])}</span>
           </Link>
         ))}
       </nav>

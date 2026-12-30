@@ -1,0 +1,57 @@
+"use server";
+
+// The server actions of the old AI-checked tab, "Enrich with AI" included. Hidden: they need the
+// older tables. No page imports this file, so Next.js does not publish them. Do not import it
+// again before they work with the owner's database.
+
+import { getSession } from "@/lib/auth";
+import { aiProblem } from "@/lib/database/ai";
+import type { AiSearchResult } from "@/app/actions";
+import { enrichInvestor, searchWithAi } from "./ai";
+import { hasFilters, MAX_QUESTION } from "./ai-filters";
+import { loadDetails, type InvestorDetails } from "./data";
+import { viewHref } from "./filters";
+
+const LOGGED_OUT = "Your login has ended. Please reload the page and log in again.";
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+export async function checkedSearch(question: unknown): Promise<AiSearchResult> {
+  const session = await getSession();
+  if (!session) return { ok: false, problem: LOGGED_OUT };
+  const text = typeof question === "string" ? question.replace(/\s+/g, " ").trim().slice(0, MAX_QUESTION) : "";
+  if (!text) return { ok: false, problem: "Type a question first." };
+  try {
+    const { view, notUsed } = await searchWithAi(session.db, text);
+    return { ok: true, href: hasFilters(view) ? viewHref(view) : null, notUsed };
+  } catch (error) {
+    return { ok: false, problem: `${aiProblem(error)} The normal filters still work.` };
+  }
+}
+
+export type DetailsResult = { ok: true; details: InvestorDetails } | { ok: false; problem: string };
+
+export async function investorDetails(id: unknown): Promise<DetailsResult> {
+  const session = await getSession();
+  if (!session) return { ok: false, problem: LOGGED_OUT };
+  if (typeof id !== "string" || !UUID.test(id)) return { ok: false, problem: "Unknown investor." };
+  try {
+    const details = await loadDetails(session.db, id);
+    return details ? { ok: true, details } : { ok: false, problem: "This investor is no longer in the database." };
+  } catch (error) {
+    return { ok: false, problem: (error as Error).message };
+  }
+}
+
+export type EnrichResult = { ok: boolean; message: string; details: InvestorDetails | null };
+
+export async function enrich(id: unknown): Promise<EnrichResult> {
+  const session = await getSession();
+  if (!session) return { ok: false, message: LOGGED_OUT, details: null };
+  if (typeof id !== "string" || !UUID.test(id)) return { ok: false, message: "Unknown investor.", details: null };
+  try {
+    const { read, message } = await enrichInvestor(session.db, id);
+    return { ok: read, message, details: await loadDetails(session.db, id) };
+  } catch (error) {
+    return { ok: false, message: aiProblem(error), details: null };
+  }
+}

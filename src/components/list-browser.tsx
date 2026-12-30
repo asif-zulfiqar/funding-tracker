@@ -1,63 +1,65 @@
 "use client";
 
-// One master list: AI box, search, filters, table and side panel. The filters live in the URL;
+// One tab: AI box, search, filters, table and side panel. The filters live in the URL;
 // every change loads the matching rows from the server.
 
 import { useRouter } from "next/navigation";
 import { useEffect, useOptimistic, useRef, useState, useTransition, type FormEvent } from "react";
-import { masterRecord } from "@/app/actions";
-import type { Option } from "@/lib/investors/filters";
+import { aiSearch, readRecord } from "@/app/actions";
 import {
-  canSort, emptyView, findFilter, hasFilters, isMulti, isTyped, linkColumns, LISTS, masterChips, masterHref, MAX_TEXT, PAGE_SIZE, parseMaster, recordOf, withValues,
-  type Column, type Filter, type List, type ListKey, type MasterView, type Menus, type RecordList,
-} from "@/lib/master/lists";
-import { cellText, linkParts, type MasterRow } from "@/lib/master/rows";
+  canSort, columnOf, emptyView, findFilter, hasFilters, isMulti, isTyped, LISTS, MAX_TEXT, NOT_STATED, PAGE_SIZE, parseView, recordOf, viewChips, viewHref, withValues,
+  type Column, type Filter, type List, type ListKey, type ListView, type Menus, type RecordList,
+} from "@/lib/database/lists";
+import { cellText, linkParts, webLinks, type Row } from "@/lib/database/rows";
 import { AiBox } from "./ai-box";
-import { FilterMenu } from "./filter-menu";
-import { Value } from "./investor-table";
+import { FilterMenu, type Option } from "./filter-menu";
 
 interface Props {
-  view: MasterView;
-  rows: MasterRow[];
+  view: ListView;
+  rows: Row[];
   matches: number;
   menus: Menus;
 }
 
 const number = (n: number) => n.toLocaleString("en-US");
-const YES_NO: Option[] = [{ value: "yes", label: "Yes" }, { value: "no", label: "No" }];
-const rowKey = (list: ListKey, row: MasterRow) => { const own = recordOf(list, row); return own ? `${own.list}:${own.id}` : row.name; };
-const columnOf = (list: List, key: string) => list.columns.find((col) => col.key === key) as Column;
+const YES_NO: Record<string, string> = { yes: "Yes", no: "No" };
+const rowKey = (list: ListKey, row: Row) => { const own = recordOf(list, row); return own ? `${own.list}:${own.id}` : row.name; };
+/** Dates and counts start with the newest or highest. */
+const DESC_FIRST = ["latest_investment_date", "last_funding_date", "founded_year"];
 
-export function MasterBrowser({ view: loaded, rows, matches, menus }: Props) {
+/** Unknown is shown in grey as "Not stated", never as "No". */
+function Value({ text }: { text: string | null }) {
+  return !text || text === NOT_STATED ? <span className="text-muted">{NOT_STATED}</span> : <>{text}</>;
+}
+
+export function ListBrowser({ view: loaded, rows, matches, menus }: Props) {
   const router = useRouter();
   const [loading, startLoading] = useTransition();
-  const [open, setOpen] = useState<MasterRow | null>(null);
+  const [open, setOpen] = useState<Row | null>(null);
   // The chosen filters show at once, so several can be ticked while the rows still load.
   const [view, setView] = useOptimistic(loaded);
   const list = LISTS[view.list];
-  const inFirstRow = (f: Filter) => !list.firstRow || list.firstRow.includes(f.key);
   const opened = open && recordOf(loaded.list, open);
-  const go = (next: MasterView | string) =>
+  const go = (next: ListView | string) =>
     startLoading(() => {
-      const href = typeof next === "string" ? next : masterHref(next);
-      setView(parseMaster(loaded.list, new URLSearchParams(href.split("?")[1] ?? "")));
+      const href = typeof next === "string" ? next : viewHref(next);
+      setView(parseView(loaded.list, new URLSearchParams(href.split("?")[1] ?? "")));
       router.push(href, { scroll: false });
     });
 
-  const optionsOf = (f: Filter): Option[] =>
-    f.kind === "menu" ? (menus[f.key] ?? []).map((o) => ({ value: o.value, label: `${o.value} (${number(o.count)})` })) : YES_NO;
+  const optionsOf = (f: Filter): Option[] => (menus[f.key] ?? []).map((o) => ({ value: o.value, label: `${f.kind === "yesno" ? YES_NO[o.value] : o.value} (${number(o.count)})` }));
   const menu = (f: Filter) => (
     <FilterMenu key={f.key} label={f.label} options={optionsOf(f)} selected={view.values[f.key] ?? []} onChange={(values) => go(withValues(view, f.key, values))} />
   );
-  const applied = masterChips(view);
+  const applied = viewChips(view);
   const pages = Math.max(1, Math.ceil(matches / PAGE_SIZE));
   const sortBy = (col: Column) =>
-    go({ ...view, sort: col.key, desc: view.sort === col.key ? !view.desc : col.kind === "usd" || col.kind === "number" || col.key === "latest_date", page: 1 });
+    go({ ...view, sort: col.key, desc: view.sort === col.key ? !view.desc : DESC_FIRST.includes(col.key), page: 1 });
 
   return (
     <>
       <section aria-label="Search and filters" className="flex flex-col gap-4 rounded-lg border border-line bg-surface p-4">
-        <AiBox tab={view.list} example={list.aiExample} onFound={go} />
+        <AiBox ask={(question) => aiSearch(question, view.list)} example={list.aiExample} onFound={go} />
         <TypedFilters key={typedKey(view)} view={view} onSearch={go} />
         <div className="flex flex-wrap gap-2">
           {findFilter(view.list, "requirements") && (
@@ -66,22 +68,13 @@ export function MasterBrowser({ view: loaded, rows, matches, menus }: Props) {
                 Our requirements
               </button>
               <button type="button" aria-pressed={applied.length === 0} className={`btn ${applied.length === 0 ? "btn-primary" : ""}`} onClick={() => go(emptyView(view.list))}>
-                {view.list === "all" ? "All records" : "All investors"}
+                {view.list === "all" ? "All records" : view.list === "fit" ? "Whole Fit List" : "All investors"}
               </button>
               <span aria-hidden className="mx-1 hidden w-px bg-line md:block" />
             </>
           )}
-          {(list.firstRow?.flatMap((key) => findFilter(view.list, key) ?? []) ?? list.filters.filter(isMulti)).map(menu)}
+          {list.filters.filter(isMulti).map(menu)}
         </div>
-        {list.firstRow && (
-          <div className="flex flex-wrap items-center gap-2">
-            {list.filters.filter((f) => isMulti(f) && !inFirstRow(f)).map(menu)}
-            {/* Sent with the search box: Enter or its button. */}
-            {typedFilters(view).map((f) => (
-              <input key={`${f.key}:${view.values[f.key]?.[0] ?? ""}`} form={FORM_ID} name={f.key} type="text" maxLength={MAX_TEXT} defaultValue={view.values[f.key]?.[0] ?? ""} aria-label={f.label} placeholder={`${f.label}, then Enter`} className="field md:w-48" />
-            ))}
-          </div>
-        )}
         {applied.length > 0 && (
           <ul aria-label="Applied filters" className="flex flex-wrap gap-2">
             {applied.map((chip) => (
@@ -104,14 +97,14 @@ export function MasterBrowser({ view: loaded, rows, matches, menus }: Props) {
           <div className="flex items-center gap-2">
             {view.sort && <button type="button" className="btn" onClick={() => go({ ...view, sort: null, desc: false, page: 1 })}>Default order</button>}
             {/* A plain link: the route answers with a file. */}
-            {matches > 0 && <a className="btn" href={masterHref({ ...view, page: 1 }, "/export")} download>Export CSV</a>}
+            {matches > 0 && <a className="btn" href={viewHref({ ...view, page: 1 }, "/export")} download>Export CSV</a>}
           </div>
         </div>
         <div className={loading ? "opacity-50 transition-opacity" : "transition-opacity"} aria-busy={loading}>
           {rows.length > 0 ? <Table list={list} rows={rows} view={view} onSort={sortBy} onOpen={setOpen} /> : (
             <div className="rounded-lg border border-line bg-surface p-10 text-center">
               <p className="font-medium">{hasFilters(view) ? "Nothing matches these filters." : "This list is empty."}</p>
-              <p className="mt-1 text-sm text-muted">{hasFilters(view) ? "Remove a filter above." : "Run npm run import:master to fill it."}</p>
+              <p className="mt-1 text-sm text-muted">{hasFilters(view) ? "Remove a filter above." : "Run npm run refresh:database to fill it."}</p>
             </div>
           )}
         </div>
@@ -124,39 +117,38 @@ export function MasterBrowser({ view: loaded, rows, matches, menus }: Props) {
         )}
       </section>
 
-      {open && opened && <Panel key={rowKey(loaded.list, open)} {...opened} name={open.name} loaded={loaded.list === "all" ? null : open} onClose={() => setOpen(null)} />}
+      {open && opened && <Panel key={rowKey(loaded.list, open)} {...opened} name={open.name} onClose={() => setOpen(null)} />}
     </>
   );
 }
 
-const FORM_ID = "typed-filters";
-const typedFilters = (view: MasterView) => LISTS[view.list].filters.filter(isTyped);
+const typedFilters = (view: ListView) => LISTS[view.list].filters.filter(isTyped);
 /** Changes when a typed value changes, so the inputs show the values of the URL again. */
-const typedKey = (view: MasterView) => JSON.stringify([view.q, ...typedFilters(view).map((f) => view.values[f.key] ?? null)]);
+const typedKey = (view: ListView) => JSON.stringify([view.q, ...typedFilters(view).map((f) => view.values[f.key] ?? null)]);
 
-/** The search box and the filters that are typed: free text, dates and amounts. */
-function TypedFilters({ view, onSearch }: { view: MasterView; onSearch: (view: MasterView) => void }) {
+/** The search box and the filters that are typed: free text and dates. */
+function TypedFilters({ view, onSearch }: { view: ListView; onSearch: (view: ListView) => void }) {
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    const params = new URLSearchParams(masterHref({ ...view, page: 1 }).split("?")[1] ?? "");
+    const params = new URLSearchParams(viewHref({ ...view, page: 1 }).split("?")[1] ?? "");
     for (const [key, value] of new FormData(e.currentTarget)) params.set(key, String(value));
-    onSearch(parseMaster(view.list, params)); // drops empty and unusable values
+    onSearch(parseView(view.list, params)); // drops empty and unusable values
   };
-  const { searches, firstRow } = LISTS[view.list];
+  const { searches } = LISTS[view.list];
   return (
-    <form id={FORM_ID} role="search" onSubmit={submit} className="flex flex-col gap-3">
+    <form role="search" onSubmit={submit} className="flex flex-col gap-3">
       <div className="flex gap-2">
         <input name="q" type="search" defaultValue={view.q} maxLength={MAX_TEXT} aria-label={searches} placeholder={searches} className="field" />
         <button type="submit" className="btn">Search</button>
       </div>
-      {!firstRow && typedFilters(view).length > 0 && <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+      {typedFilters(view).length > 0 && <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {typedFilters(view).map((f) => (
           <label key={f.key} className="flex flex-col gap-1 text-xs text-muted">
             {f.label}
             <input
               name={f.key}
               defaultValue={view.values[f.key]?.[0] ?? ""}
-              {...(f.kind === "date" ? { type: "date" } : f.kind === "amount" ? { type: "number", min: 0, step: "any" } : { type: "text", maxLength: MAX_TEXT })}
+              {...(f.kind === "date" ? { type: "date" } : { type: "text", maxLength: MAX_TEXT })}
               className="field text-foreground"
             />
           </label>
@@ -166,28 +158,29 @@ function TypedFilters({ view, onSearch }: { view: MasterView; onSearch: (view: M
   );
 }
 
-function Links({ row, list }: { row: MasterRow; list: List }) {
-  const links = linkColumns(list).flatMap((col) => {
-    const url = linkParts(cellText(row, col) ?? "", "url", col.bare)[0]?.href;
-    return url ? [{ label: col.label, url }] : [];
+/** The web links of the row: a cell can hold several. The side panel has them all. */
+function Links({ row, list }: { row: Row; list: List }) {
+  const links = list.links.flatMap((key) => {
+    const urls = webLinks(cellText(row, key));
+    return urls.slice(0, 5).map((url, i) => ({ label: urls.length > 1 ? `${columnOf(list, key).label} ${i + 1}` : columnOf(list, key).label, url }));
   });
   if (links.length === 0) return <span className="text-muted">None</span>;
   return (
     <span className="flex flex-wrap gap-x-3 gap-y-1">
       {links.map(({ label, url }) => (
-        <a key={label} href={url} target="_blank" rel="noopener noreferrer" className="link" onClick={(e) => e.stopPropagation()}>{label}<span className="sr-only"> of {row.name}</span></a>
+        <a key={url + label} href={url} target="_blank" rel="noopener noreferrer" className="link" onClick={(e) => e.stopPropagation()}>{label}<span className="sr-only"> of {row.name}</span></a>
       ))}
     </span>
   );
 }
 
-function Table({ list, rows, view, onSort, onOpen }: { list: List; rows: MasterRow[]; view: MasterView; onSort: (col: Column) => void; onOpen: (row: MasterRow) => void }) {
+function Table({ list, rows, view, onSort, onOpen }: { list: List; rows: Row[]; view: ListView; onSort: (col: Column) => void; onOpen: (row: Row) => void }) {
   const shown = list.shown.map((key) => columnOf(list, key));
-  const under = (r: MasterRow) => { const text = r[list.under]; return text ? <span className="line-clamp-2 text-xs text-muted">{text}</span> : null; };
+  const under = (r: Row) => { const text = cellText(r, "emails"); return text ? <span className="line-clamp-2 text-xs text-muted [overflow-wrap:anywhere]"><Parts text={text} /></span> : null; };
   return (
     <>
       <div className="relative hidden overflow-x-auto rounded-lg border border-line bg-surface md:block">
-        <table className={`w-full text-left text-sm ${shown.length > 9 ? "min-w-[1450px]" : "min-w-[1150px]"}`}>
+        <table className={`w-full text-left text-sm ${shown.length > 8 ? "min-w-[1450px]" : "min-w-[1150px]"}`}>
           <thead className="border-b border-line text-xs text-muted">
             <tr>
               {[columnOf(list, "name"), ...shown].map((col) => (
@@ -205,12 +198,12 @@ function Table({ list, rows, view, onSort, onOpen }: { list: List; rows: MasterR
           <tbody>
             {rows.map((r) => (
               <tr key={rowKey(view.list, r)} onClick={() => onOpen(r)} className="on-soft-hover cursor-pointer border-b border-line align-top last:border-0 hover:bg-accent-soft">
-                <td className="max-w-60 px-3 py-2.5">
+                <td className="max-w-60 min-w-44 px-3 py-2.5">
                   <button type="button" className="cursor-pointer text-left font-medium [overflow-wrap:anywhere] hover:underline">{r.name}</button>
                   {under(r)}
                 </td>
                 {shown.map((col) => (
-                  <td key={col.key} className={`max-w-56 px-3 py-2.5 ${col.kind ? "tabular-nums" : ""}`}><span className="line-clamp-3"><Value text={cellText(r, col)} /></span></td>
+                  <td key={col.key} className="max-w-56 px-3 py-2.5 break-words"><span className="line-clamp-3"><Value text={cellText(r, col.key)} /></span></td>
                 ))}
                 <td className="px-3 py-2.5"><Links row={r} list={list} /></td>
               </tr>
@@ -225,7 +218,7 @@ function Table({ list, rows, view, onSort, onOpen }: { list: List; rows: MasterR
             <button type="button" className="text-left text-base font-medium [overflow-wrap:anywhere]">{r.name}</button>
             {under(r)}
             <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 [&_dt]:text-muted">
-              {shown.map((col) => <Fact key={col.key} label={col.label}><span className="line-clamp-3"><Value text={cellText(r, col)} /></span></Fact>)}
+              {shown.map((col) => <Fact key={col.key} label={col.label}><span className="line-clamp-3"><Value text={cellText(r, col.key)} /></span></Fact>)}
             </dl>
             <div className="mt-3"><Links row={r} list={list} /></div>
           </li>
@@ -239,17 +232,16 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
   return <><dt>{label}</dt><dd>{children}</dd></>;
 }
 
-/** Every column of the record that has a value. loaded null: the row is read from its own list first. */
-function Panel({ list: key, id, name, loaded, onClose }: { list: RecordList; id: number; name: string; loaded: MasterRow | null; onClose: () => void }) {
+/** Every column of the record that has a value, read in full from its own list, then our findings. */
+function Panel({ list: key, id, name, onClose }: { list: RecordList; id: number; name: string; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [row, setRow] = useState(loaded);
+  const [row, setRow] = useState<Row | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const list = LISTS[key];
   useEffect(() => dialog.current?.showModal(), []);
   useEffect(() => {
-    if (loaded) return;
     let current = true;
-    masterRecord(key, id)
+    readRecord(key, id)
       .then((r) => {
         if (!current) return;
         if (r.ok) setRow(r.row);
@@ -259,7 +251,7 @@ function Panel({ list: key, id, name, loaded, onClose }: { list: RecordList; id:
     return () => {
       current = false;
     };
-  }, [key, id, loaded]);
+  }, [key, id]);
   return (
     <dialog
       ref={dialog}
@@ -275,24 +267,33 @@ function Panel({ list: key, id, name, loaded, onClose }: { list: RecordList; id:
         </div>
         {problem && <p role="alert" className="text-bad">{problem}</p>}
         {!row && !problem && <div role="status" className="h-64 animate-pulse rounded-lg bg-accent-soft"><span className="sr-only">Loading…</span></div>}
-        {row && <dl className="grid grid-cols-[9rem_1fr] gap-x-4 gap-y-2 [&_dd]:[overflow-wrap:anywhere] [&_dt]:text-muted">
-          {list.columns.filter((col) => col.key !== "name").map((col) => {
-            const text = cellText(row, col);
-            if (text === null) return null;
-            return <Fact key={col.key} label={col.label}>{col.kind === "url" || col.kind === "email" ? <Parts text={text} kind={col.kind} bare={col.bare} /> : <span className="whitespace-pre-line">{text}</span>}</Fact>;
-          })}
-        </dl>}
+        {row && <Facts row={row} columns={list.columns} />}
+        {row && list.findings.length > 0 && (
+          <section className="flex flex-col gap-3 border-t border-line pt-5">
+            <h3 className="font-semibold">Our findings</h3>
+            {/* Without a row in db_investor_checks nothing is known, and early_deals is empty. */}
+            {row.early_deals === null ? <p className="text-muted">We have not checked this one.</p> : <Facts row={row} columns={list.findings} />}
+          </section>
+        )}
       </div>
     </dialog>
   );
 }
 
-function Parts({ text, kind, bare }: { text: string; kind: "url" | "email"; bare?: boolean }) {
+function Facts({ row, columns }: { row: Row; columns: readonly Column[] }) {
   return (
-    <span className="flex flex-col gap-1">
-      {linkParts(text, kind, bare).map((p, i) =>
-        p.href === null ? <span key={i}>{p.text}</span> : <a key={i} href={p.href} {...(kind === "url" ? { target: "_blank", rel: "noopener noreferrer" } : {})} className="link">{p.text}</a>,
-      )}
-    </span>
+    <dl className="grid grid-cols-[9rem_1fr] gap-x-4 gap-y-2 [&_dd]:[overflow-wrap:anywhere] [&_dt]:text-muted">
+      {columns.map((col) => {
+        const text = cellText(row, col.key);
+        return text === null ? null : <Fact key={col.key} label={col.label}><span className="whitespace-pre-line"><Parts text={text} /></span></Fact>;
+      })}
+    </dl>
+  );
+}
+
+/** The text with every web and email address in it as a link. */
+function Parts({ text }: { text: string }) {
+  return linkParts(text).map((p, i) =>
+    p.href === null ? p.text : <a key={i} href={p.href} {...(p.href.startsWith("mailto:") ? {} : { target: "_blank", rel: "noopener noreferrer" })} className="link" onClick={(e) => e.stopPropagation()}>{p.text}</a>,
   );
 }

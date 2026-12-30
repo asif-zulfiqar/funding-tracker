@@ -8,10 +8,12 @@ and Australia, plus investors, accelerators, grants and startup credits.
 
 Flow: `npm run collect` on the owner's computer asks Qwen (Alibaba Cloud Model Studio) to
 search the web with its built-in search (`enable_search`), through the native DashScope HTTP API. The
-script checks each answer in code and saves results to Supabase; a Next.js dashboard on Vercel
-reads the database live with filters. Collection (`npm run collect`), verify and the imports are
-run by hand. The only scheduled job is `.github/workflows/weekly.yml` (weekly and manual), which
-runs `npm run auto`. Do not add other jobs, crons or workflows.
+script checks each answer in code and saves results to Supabase. The Next.js dashboard on Vercel
+reads the owner's own database live with filters: the tables `db_*`, loaded by `npm run import:database`.
+Collection, verify, qualify and the other imports still use the older tables, which the dashboard
+never reads (list in the README, "Older tables"). Everything is run by hand:
+`.github/workflows/weekly.yml` (`npm run auto`) has its schedule paused and only runs by hand.
+Do not add other jobs, crons or workflows.
 
 ## Folders
 
@@ -27,8 +29,11 @@ runs `npm run auto`. Do not add other jobs, crons or workflows.
 
 - `npm run dev` / `npm run build` dashboard
 - `npm run lint` / `npm run typecheck` checks
-- `npm run check` checks `.env.local` and that every table can be reached
-- `npm run test:ai` one tiny call per model in AI_MODELS (search and thinking off): OK or FAILED with the reason; records tokens in `model_usage`; exit code 1 if any fails. A real API call: only when the owner asks
+- `npm run check` checks `.env.local`, the owner's database and the dashboard's copy of it, and that anonymous visitors are blocked; a missing older table is only a warning
+- `npm run import:database` loads the owner's seven lists and `db_investor_checks` from `data/database/`, then does refresh:database. Safe to run twice
+- `npm run refresh:database` fills `db_records` and `db_saved_menus` again, one list per request, and compares the counts. Safe to run again
+- `npm run backup:old` saves every row of the older tables to `data/backup/`; read only
+- `npm run test:ai` one tiny call per model in AI_MODELS (search and thinking off): OK or FAILED with the reason; records tokens in `db_ai_usage`; exit code 1 if any fails. A real API call: only when the owner asks
 - `npm test` unit tests in `scripts/`, `shared/` and `src/` (Node's built-in test runner, `*.test.ts`)
 - `npm run collect -- --test` 4 sample tasks, prints results, writes nothing. Never run the full `npm run collect` unless the owner asks
 - `npm run collect` full collection to Supabase (`--max-searches N`, default 50; `--max-tokens N` per model, default 900000); resumes from `collect_tasks`. Filters: `--only vc_firms,angels` (task kinds) and `--countries PK,AE` (codes; leaves out global tasks)
@@ -55,17 +60,20 @@ runs `npm run auto`. Do not add other jobs, crons or workflows.
 ## Dashboard
 
 - One page (`src/app/page.tsx`) and `/login`. No sign-up page. `src/proxy.ts` redirects without a login; `getSession` (`src/lib/auth.ts`) checks again in every page, server action and route that reads data.
-- Tabs (`?tab=`): all (default), investors, people, companies, programs, and checked, the AI-checked page; its code is `src/lib/investors` and the points below about requirements, evidence and "Enrich with AI" are about that tab only.
-- Master tabs: `src/lib/master/` (`lists.ts` columns, filters, order, URL and conditions; `rows.ts` links and CSV; `ai-filters.ts`; `data.ts`) and `src/components/master-browser.tsx`. They read the views master_investors, master_people, master_companies, master_programs and the function `master_menus(list)` from migration `20261229000200` (security invoker, authenticated only). The `search_text` expression and its index, and `fit_rank` and its index, must stay the same text. A new column in a master table goes in `lists.ts` too; a test compares them. The dashboard never writes to these tables.
-- The All tab is the list `all` in `lists.ts`. It reads the view `master_all` (a union of the four views) and `master_all_menus()` from migration `20261229000300`. Its search needs each word in match_text or sectors; search_text is there only so the existing trigram indexes are used, and must hold everything match_text holds. Rows are known by source_table and source_id; the side panel reads the record from its own table (`masterRecord`). Check the query plans when you change the view.
-- The filters AI, B2B, Geography, Voice AI, Leads rounds, Has early deals, Check status and "Our requirements" of All and Investors read `all_investor_facts` (migration `20261230000100`, which also has the view master_investor_list that the Investors tab reads, and the newest master_all and master_all_menus; the facts are joined after the union, or the index order is lost): one row per all_investors id, filled only by `refresh_investor_facts()` (service_role only). Its rules must equal the view investor_search and REQUIREMENTS in `src/lib/investors/filters.ts`, and master_host and master_name_key must equal `hostOf` and `normalizeName`: change them together. Website host first, then name or other_names; more than one candidate on either side, or same name with another website, stays unmatched. Unmatched and non-investors are "Not stated", never "No". It is a copy: it changes only when refresh:facts runs. The same function saves the menu counts of both tabs in master_saved_menus (master_all_menus and master_investor_menus read it; the master_count_* functions count live), so change the master tables only through import:master or run refresh:facts after.
-- Master text filters and AI texts: at most 60 characters. Words of up to 3 letters match whole words only. AI texts must be copied from the question, dates need their year in it, menu values must be in the data.
-- `/export` streams a master list in parts of 1,000 rows and breaks off on an error, so a short file is never taken for a full one. Links only through `webUrl`, `mailUrl` and, for program links saved as a plain domain, `domainUrl` (`rows.ts`).
-- The AI-checked tab reads the view `public.investor_search` (newest version in migration `20261228000100`; security_invoker, select for authenticated only) with the logged-in user's client. Its patterns must match `shared/lib/directory/claims.ts` and STAGE_PATTERNS: change them together. is_early and is_ai are true or null (not stated); is_b2b is false only for consumer_only. It also reads the fit_scan quotes: after the investor's own columns and deals, before lists. It never reads directory_data rows. The side panel also reads one `investors` row and shows fit_scan as "Website text (not AI-checked)".
-- Filters: `src/lib/investors/filters.ts` holds the allowed values, the URL format and the database conditions. "Our requirements" is on unless the URL has view=all. Unknown shows "Not stated", never "No".
-- `/export` returns the CSV of all matching rows through `toCsv` (formula protection).
-- AI search box (`ai-filters.ts`, `ai.ts`): sends only the question (max 300 characters) and the allowed filters, search and thinking off, max 300 output tokens. Every returned field is checked in code. It never writes a query and never names investors. It tries AI_MODELS in order, also after an error.
-- "Enrich with AI": `enrichInvestor` runs `qualifyFirm` and `saveFit` for one investor, same website rules. Not for angels or investors without a website. No bulk button.
+- The dashboard reads only the `db_` tables, views and functions of the migrations `20261230000200` and `20261230000300`. A test follows the imports of every page, action and route and fails when one reaches an older table or `src/lib/investors`.
+- Tabs (`?tab=`): all (default), fit, firms, angels, companies, grants, accelerators, loans, perks. Code: `src/lib/database/` (`lists.ts` columns, filters, order, URL and conditions; `rows.ts` cells, links and CSV; `ai-filters.ts`, `ai.ts`; `data.ts`) and `src/components/list-browser.tsx`.
+- The owner's tables hold his file exactly, all text. Never change, clean or fill them. `db_investor_checks` (record_table + record_id) has our findings.
+- `db_records` is a copy for searching, filtering and ordering, one short row per record, filled only by `refresh_database_list(list)`; `db_saved_menus` by `refresh_database_menus()` (service_role only). `refresh_database()` does both, but too slowly for one web request: scripts use `refreshDatabase` (`scripts/lib/database/refresh.ts`). A new filter needs its column there, its menu key in `refresh_database_menus()` and an entry in `lists.ts`; tests compare them.
+- `db_split` reads comma-separated values: no split inside brackets, "(conflicting)" left out, countries spelled one way. It is slow, so the refresh splits each different text once.
+- Views `db_view_*` (security_invoker, authenticated only) start from `db_records` and add left joins on a key, so a count skips the big tables. Keep it that way, and keep the order of the indexes equal to `order` in `lists.ts`. Check the query plans when you change a view.
+- Default order: Fit, Likely, Review, none, Not fit (`fit_rank`), then with an email, then name. Companies: `funding_date`, newest first.
+- An empty value is "Not stated", never "No". `meets_requirements` is the owner's finding; it is not worked out again here.
+- `readRows`: beyond the first 1,000 rows it reads the keys first, then those rows. It never asks for a count together with a range that may be past the end (PostgREST answers 416).
+- The table gets only the shown columns, cells cut at 300 characters; the side panel (`readRecord`) and `/export` have everything. Never show `connected_records` in the table: up to 32,000 characters.
+- Text filters and AI texts: at most 60 characters. Words of up to 3 letters match whole words only. AI texts must be copied from the question, dates need their year in it, menu values must be in the data; at most 120 values of a menu go into the prompt.
+- `/export` streams a list in parts of 1,000 rows and breaks off on an error, so a short file is never taken for a full one. CSV through `toCsv` (formula protection). Links only through `linkParts`, `webUrl` and `mailUrl` (`rows.ts`).
+- "Ask with AI" sends only the question (max 300 characters) and the open tab's filters, search and thinking off, max 300 output tokens. Every returned field is checked in code. It never writes a query and never names records. It tries AI_MODELS in order, also after an error.
+- Hidden, not deleted: the old AI-checked tab and "Enrich with AI" (`src/lib/investors/`, `src/components/investor-*.tsx`). They need `investors` and `investor_search`; no page imports them, so Next.js does not publish their server actions. The rules under Qualify and Scan for fit still name `src/lib/investors/filters.ts` and the view investor_search (newest version in migration `20261228000100`): its patterns must match `shared/lib/directory/claims.ts` and STAGE_PATTERNS.
 
 ## Collection
 
@@ -131,18 +139,19 @@ runs `npm run auto`. Do not add other jobs, crons or workflows.
 
 ## Weekly run (`npm run auto`, `.github/workflows/weekly.yml`)
 
-- Weekly schedule plus manual run, Node 22, `npm ci`, `npm run auto`, 5 hour timeout, one run at a time, `permissions: contents: read`. Secrets only from GitHub Actions secrets (names in the README). `data/voice-startups.csv` is not in the repo, so scan:voice also reads the `VOICE_STARTUPS_CSV` variable.
+- The schedule is paused (commented out) since 30 December 2026: its steps only change the older tables. Start it again only when the owner asks.
+- Manual run, Node 22, `npm ci`, `npm run auto`, 5 hour timeout, one run at a time, `permissions: contents: read`. Secrets only from GitHub Actions secrets (names in the README). `data/voice-startups.csv` is not in the repo, so scan:voice also reads the `VOICE_STARTUPS_CSV` variable.
 - The repo is public: with CI=true scripts print counts only, never firm names or data. Never upload CSVs or other data as artifacts. Keep it that way in every script `auto` runs (`isCi` in `scripts/lib/ci.ts`).
 
 ## Zero cost (must spend nothing)
 - Search only with `enable_search: true` and `search_options` { search_strategy: "max", forced_search: true, enable_source: true }. Never `search_strategy` "agent" or "agent_max", never the `web_search` tool, never any `tools` list: all are paid. `assertFreeRequest` checks every request; keep `guards.test.ts` passing.
 - Collection, verify, qualify and the dashboard's AI refuse to run from 9 January 2027 (UTC+8); free search ends 10 January 2027 (UTC+8). Verify, qualify and the dashboard use the same `ModelRunner` (model fallback, `--max-tokens`, 1 call per second) and the free search options.
 - On HTTP 403 `AllocationQuota.FreeTierOnly` move to the next model; when all are used up, stop and leave tasks pending.
-- `--max-tokens` per model holds across runs (`model_usage` table for full runs, `data/collect-test-usage.json` for --test).
+- `--max-tokens` per model holds across runs (`db_ai_usage` table for full runs and the dashboard, written with `save_ai_usage()`, which never lowers a total; `data/collect-test-usage.json` for --test).
 - Do not add anything that could be billed without asking the owner first.
 
 Scripts and tests run with Node's built-in TypeScript support (Node 22.18 or later), so imports inside
-`scripts/`, `shared/` and the tested files in `src/lib/investors` use relative paths with the `.ts` extension, `import type` for
+`scripts/`, `shared/` and the tested files in `src/lib/database` and `src/lib/investors` use relative paths with the `.ts` extension, `import type` for
 types, and no TypeScript-only syntax such as `enum`.
 
 ## Rules
@@ -157,7 +166,7 @@ types, and no TypeScript-only syntax such as `enum`.
 - Ask before adding a large dependency or changing the database structure.
 
 ### Secrets
-- SUPABASE_SECRET_KEY is used only inside `scripts/`: the dashboard always uses the logged-in user's client. AI_API_KEY, AI_BASE_URL and AI_MODELS are used by the scripts and by `src/lib/investors/ai.ts`, which is server-only. Never give them the NEXT_PUBLIC_ prefix. Dashboard code must never import from `scripts/` (ESLint blocks it in `src/` and `shared/`).
+- SUPABASE_SECRET_KEY is used only inside `scripts/`: the dashboard always uses the logged-in user's client. AI_API_KEY, AI_BASE_URL and AI_MODELS are used by the scripts and by `src/lib/database/ai.ts`, which is server-only. Never give them the NEXT_PUBLIC_ prefix. Dashboard code must never import from `scripts/` (ESLint blocks it in `src/` and `shared/`).
 - Never print, log or hardcode a key. Never put collected data in the repo (`data/` is git-ignored).
 
 ### Data quality

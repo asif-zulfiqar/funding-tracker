@@ -1,5 +1,5 @@
 // Token and search use per model, so the --max-tokens limit holds across runs.
-// Full runs record use in the model_usage table; --test runs record it in a local file
+// Full runs record use in the db_ai_usage table; --test runs record it in a local file
 // (data/collect-test-usage.json), because test mode writes nothing to the database.
 // The limit always counts both.
 

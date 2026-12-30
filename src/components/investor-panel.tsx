@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition } from "react";
-import { enrich, investorDetails } from "@/app/actions";
+import { enrich, investorDetails } from "@/lib/investors/actions";
 import type { InvestorDetails, Proof } from "@/lib/investors/data";
 import { label } from "@/lib/investors/filters";
 import { aiText, b2bText, geographyText, stageText, voiceStartups } from "@/lib/investors/rows";

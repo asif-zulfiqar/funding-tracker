@@ -90,7 +90,6 @@ export const TABLES = [
   "crawl_progress",
   "resources",
   "collect_tasks",
-  "model_usage",
 ] as const;
 export type TableName = (typeof TABLES)[number];
 

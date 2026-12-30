@@ -1,7 +1,7 @@
 // npm run test:ai
 // For every model in AI_MODELS: one tiny call with search and thinking off ("Reply with OK").
 // Prints OK or FAILED, the time, the tokens and the reason of a failure; never the key.
-// Tokens are added to model_usage. Exit code 1 if any model fails.
+// Tokens are added to db_ai_usage. Exit code 1 if any model fails.
 
 import { askModel, loadAiConfig } from "../shared/lib/collect/ai.ts";
 import { resolveModel } from "../shared/lib/collect/dashscope.ts";

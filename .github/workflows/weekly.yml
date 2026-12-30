@@ -5,9 +5,11 @@
 
 name: Weekly run
 
+# Paused on 30 December 2026: these steps read and write the older tables, which the dashboard no
+# longer shows. To start the weekly run again, remove the # before the two lines under "on:".
 on:
-  schedule:
-    - cron: "0 3 * * 1" # every Monday at 03:00 UTC
+  # schedule:
+  #   - cron: "0 3 * * 1" # every Monday at 03:00 UTC
   workflow_dispatch: # manual run from the Actions tab
 
 permissions:

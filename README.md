@@ -8,10 +8,14 @@ accelerators, grants and startup credits around them.
    Qwen's built-in search (`enable_search`, free until 10 January 2027). We do not crawl any
    website ourselves.
 2. The script checks every answer in code and saves the results in a Supabase database.
-3. A Next.js dashboard on Vercel reads that database live, with filters.
+3. A Next.js dashboard on Vercel shows the owner's own database (seven lists, loaded with
+   `npm run import:database`) and our findings about its investors, live and with filters.
 
-Collection, verify and the imports are run by hand. One weekly GitHub Actions job runs
-`npm run auto` (see [Weekly run](#weekly-run-github-actions)).
+The scripts of steps 1 and 2 still work on the **older tables**. The dashboard no longer reads those
+(see [Older tables](#older-tables)).
+
+Everything is run by hand. The weekly GitHub Actions job that ran `npm run auto` is paused
+(see [Weekly run](#weekly-run-github-actions)).
 
 | Folder | What it holds |
 | --- | --- |
@@ -70,7 +74,7 @@ project and an Alibaba Cloud Model Studio API key.
    It makes one tiny call to every model in `AI_MODELS`, with search and thinking off, and prints
    `OK` or `FAILED`, the time, the tokens and the reason of a failure: wrong key, wrong model
    name, free quota finished, wrong region or URL, or network. The key is never printed. Tokens
-   are added to `model_usage`. It ends with exit code 1 if any model fails.
+   are added to `db_ai_usage`. It ends with exit code 1 if any model fails.
 
 6. Start the dashboard:
 
@@ -105,7 +109,18 @@ The SQL files in `supabase/migrations` must be run in name order, once each.
 14. Open a new query, paste `supabase/migrations/20261229000300_master_all.sql` and click **Run**.
 15. Open a new query, paste `supabase/migrations/20261230000100_investor_facts.sql` and click **Run**. It ends with a
     small table: how many investors were matched and how many were not.
-16. Run `npm run check`. Every line should show `OK`.
+16. Open a new query, paste `supabase/migrations/20261230000200_owner_database.sql` and click **Run**.
+17. Open a new query, paste `supabase/migrations/20261230000300_database_views.sql` and click **Run**. It ends with
+    the number of records in each tab.
+18. Fill the lists: `npm run import:database` when the seven lists are not in the database yet, else
+    `npm run refresh:database` (about a minute).
+19. Run `npm run check`. Every line should show `OK`. A `WARN` about an older table does not matter to the dashboard.
+
+The last two files are all the dashboard needs. `20261230000200` adds one table for each list of the owner's
+file (`db_firms`, `db_angels`, `db_companies`, `db_grants`, `db_accelerators`, `db_loans`, `db_perks`; every column is text,
+exactly as in the file) and `db_investor_checks`, our findings. `20261230000300` adds the search table `db_records`, one
+view for each tab, the saved menu counts, the functions that fill them, and `db_ai_usage` (tokens used per AI model, with
+the totals of `model_usage` copied). Both are safe to run twice. The paragraphs below are about the files before them.
 
 The first file creates the tables. The second turns on row level security: logged-in users can
 read and edit every table, and anonymous visitors get nothing. The third adds investor details
@@ -185,7 +200,7 @@ npm run collect -- --only vc_firms --countries PK,AE,QA,SA   # only these task k
   model in `AI_MODELS` is used. When every model is used up, the run stops cleanly and the
   remaining tasks stay pending.
 - `--max-tokens` (default 900,000) is a limit per model across all runs. Full runs record use in
-  the `model_usage` table; `--test` runs record it in `data/collect-test-usage.json`; the limit
+  the `db_ai_usage` table; `--test` runs record it in `data/collect-test-usage.json`; the limit
   counts both. The limit is checked before each call, so the last call can go a little over.
 - `--max-searches` (default 50) is checked before each task's search the same way.
 - `AI_BASE_URL` must end with `/api/v1`; the script explains the fix if it does not.
@@ -530,8 +545,11 @@ Y Combinator itself.
 `npm run auto` runs `qualify`, `scan:voice`, `export:vc`, `export:voice` and `export:fit`, in
 that order, and stops with a clear message if one fails. You can run it on your computer too.
 
-`.github/workflows/weekly.yml` runs it every Monday at 03:00 UTC, and by hand from the
-**Actions** tab (**Weekly run > Run workflow**). One run at a time, 5 hour limit, read-only
+**Paused since 30 December 2026**: these steps read and write the older tables, which the dashboard no
+longer shows. To start the schedule again, remove the `#` before the two `schedule` lines in
+`.github/workflows/weekly.yml`: it then runs every Monday at 03:00 UTC.
+
+It can still be started by hand from the **Actions** tab (**Weekly run > Run workflow**). One run at a time, 5 hour limit, read-only
 access to the repository.
 
 Add these in **Settings > Secrets and variables > Actions > New repository secret**:
@@ -553,76 +571,76 @@ at its first step.
 
 ## Dashboard
 
-One page behind a login, with six tabs. The tab, filters, sorting and page number are in the URL. Above the
-tabs is the number of records in the four master lists together.
+One page behind a login, with nine tabs. The tab, filters, sorting and page number are in the URL, so a view can be
+bookmarked. The number next to each tab is counted live.
 
-| Tab | Data | Filters |
+| Tab | Table | Filters |
 | --- | --- | --- |
-| **All** (opens first) | the four lists below as one | record type, category, country, stage, AI, B2B, geography, fit status, Voice AI, leads rounds, has early deals, check status, source, has website, has email, sector, our requirements |
-| **Investors** | `all_investors` | the same, without record type |
-| **People & Angels** | `all_people` | category, country, firm, stage, has LinkedIn, has email, source |
-| **Funded Companies** | `all_companies` | country, sector, latest round, latest date, total raised, investor name, source |
-| **Grants & Credits** | `all_programs` | type, where available, has deadline, source |
-| **AI-checked** | `investors` | see [below](#the-ai-checked-tab) |
+| **All** (opens first) | all seven lists as one | record type, and those of Investment Firms |
+| **Fit List** | investors with fit status Fit or Likely | those of Investment Firms |
+| **Investment Firms** | `db_firms` | our requirements, fund type, country, fund stage, AI, B2B, geography, fit status, Voice AI, leads rounds, has early deals, check status, industry text, has website, has email, has LinkedIn |
+| **Angel Investors** | `db_angels` | those of Investment Firms |
+| **Companies & Startups** | `db_companies` | country, industry, funding stage, last funding date from/to, investor name, has website, has email |
+| **Startup Grants** | `db_grants` | grant type, eligible country, startup stage, industry, equity taken, has deadline |
+| **Incubators & Accelerators** | `db_accelerators` | type, country, industry, startup stage, fit status, has website |
+| **Loans & Credit Lines** | `db_loans` | loan type, eligible country, industry, has website |
+| **Perks & Credits** | `db_perks` | perk type, product category, eligible country, referral needed, has website |
 
-### The All tab
+### Loading the data
 
-- One row for every record of the four lists. Its search box looks in name, firm or provider, website, email and sectors.
-- Click a row for every detail its own list has. To filter by amount or date, use the list's own tab.
-- **Stage** is the latest round for a funded company.
-- The programs list has no country column, so programs are under "Not stated" in the country menu. Use **Where
-  available** on Grants & Credits instead. Companies have no category.
-- Records found in most sources come first. The amount column holds a check size, the latest funding in USD, or the
-  offer, so it cannot be sorted.
+- `npm run import:database` loads the eight files in `data/database/` and then refreshes the dashboard's copy. Rows are
+  replaced by their row number; safe to run twice.
+- The dashboard searches and filters a copy (`db_records`) and shows saved menu counts. After changing a `db_` table by hand in
+  Supabase, or when an import stopped halfway, run `npm run refresh:database`. `npm run check` says when it is needed.
 
-### AI, B2B, geography and "Our requirements" on All and Investors
+### How the filters read the file
 
-- These filters, and Voice AI, leads rounds, has early deals and check status, come from the `investors` table
-  (the AI-checked tab), by the same rules. An investor of the big list gets them only when it surely is the same one:
-  the same website, else the same name or other name. With two candidates, or the same name but another website, it
-  stays unmatched.
-- Unmatched investors, people, companies and programs are "Not stated". **Our requirements** never shows them.
-- "Leads rounds" is "Other answer" when the source says something else than yes, e.g. "No" or "in select cases".
-- The answers, and the counts in the menus of these two tabs, are a copy. After `qualify`, `scan:fit`, `scan:voice`, `verify`, an import or **Enrich with AI**, run
-  `npm run refresh:facts` to bring them up to date; it prints the matched and unmatched counts.
-  `npm run import:master` does it by itself.
+- Values separated by commas count one by one: "VC Firm, Private Equity" is under both. A comma inside brackets does not
+  split. "(conflicting)" and "(not stated which)" are left out, "US" is under United States, and "Pre-seed" and "Pre-Seed" are one
+  value. Tables, side panel and CSV always show the text of the file.
+- An empty value is "Not stated", never "No". AI, B2B, geography, Voice AI, leads rounds, early deals, check status, fit
+  status and our requirements come from `db_investor_checks`; an investor without a row there is "Not stated".
+- **Leads rounds** is "Other answer" when the source says something else than yes or no.
+- On All, **Fund Type** and **Fund Stage** are about investors and accelerators, and **Country** is where a record is based (the
+  provider's country for grants and loans; perks have none). For who may apply, use **Eligible country** on the list's own tab.
+- **Has email** looks for an address in all contact columns, partners and team included. **Has deadline** means a date or
+  time is stated, not only "Rolling" or "Varies".
+- In the search box and text filters (at most 60 characters) every word must be found. A word of up to 3 letters must
+  stand alone, so "AI" does not find "retail"; a longer word may be part of another.
 
-### The four list tabs
+### Table, side panel and export
 
-- `npm run import:master` fills the four tables from `data/1-investors.csv`, `data/2-people-and-angels.csv`,
-  `data/3-funded-companies.csv` and `data/4-grants-credits-programs.csv`. The dashboard only reads them.
-- Menus come from the data, with the number of rows of each value in the whole list. An empty value is
-  "Not stated". Spellings of one value share an entry, e.g. "USA (United States)" is under United States and
-  "Pre-Seed" under Pre-seed; the table still shows the saved text.
-- In the search box and text filters (at most 60 characters) every word must be found. A word of up to 3
-  letters must stand alone, so "AI" does not find "retail"; a longer word may be part of another.
-- "Has deadline" means the deadline names a date, not "Rolling" or "Not listed". A company with only a month
-  as its latest date ("2026-10") counts as before the first day of that month.
-- Click a row for every filled column. **Export CSV** streams every row that matches, 1,000 at a time. If a part
-  cannot be read, the download fails instead of ending early.
-- **Ask with AI** sets the filters of the open tab. Only the question and that tab's allowed filters are sent;
-  code checks every returned value.
-- Only http and https links can be clicked. A program link saved as a plain domain name ("example.org") opens with
-  https://, here and on All. Emails open your mail app.
+- Order: Fit, Likely, Review, none, Not fit; then records with an email; then the name. Companies: newest funding first.
+  Columns such as check size are free text, so they cannot be sorted.
+- Long cells are shortened in the table. Click a row for every filled column in full, then our findings.
+- Every web address in a cell can be clicked, also when there are several. Only http and https links and email addresses.
+- **Export CSV** streams every row that matches, 1,000 at a time, with every column in full. If a part cannot be read, the
+  download fails instead of ending early. A cell that starts like a formula gets an apostrophe.
+- **Ask with AI** turns a question (at most 300 characters) into the filters of the open tab. Only the question and that tab's
+  filters and menu values are sent. Code checks every value and says what could not be used. It uses the free quota in
+  `AI_MODELS`, records tokens in `db_ai_usage`, stops at 900,000 tokens per model, and is turned off from 9 January 2027
+  (UTC+8). The rest of the page keeps working.
 
-### The AI-checked tab
+## Older tables
 
-- **Our requirements** (on by default) shows investors with an early-stage sign and AI shown, not
-  consumer only, not limited to one region, and not marked not_fit. **All investors** clears every filter.
-- "Not stated" means no source says it. It is never shown as "No".
-- Points found by `scan:fit` count too. The side panel lists them under "Website text (not AI-checked)" with
-  the sentence and its page.
-- Geography comes from `qualify` or `scan:fit`. An investor whose list names a single region shows "Not stated"
-  until `npm run qualify` (or **Enrich with AI**) has decided it.
-- Filters, sorting and the page number are in the URL, so a view can be bookmarked.
-- **Export CSV** downloads every row that matches the filters.
-- Click a row for all details, the reason, the sources and the quotes with their page links.
-- **Ask with AI** turns a question (at most 300 characters) into the same filters. Only the question and
-  the list of allowed filters are sent. Code checks every value and says what could not be used.
-- **Enrich with AI** (in the side panel) runs `qualify` for that one investor, with the same website rules.
-  It fills empty fields only. Angels and investors without a website cannot be enriched.
-- Both AI features use the free quota in `AI_MODELS`, record tokens in `model_usage`, stop at 900,000 tokens
-  per model, and are turned off from 9 January 2027 (UTC+8). The rest of the page keeps working.
+No part of the dashboard reads the older tables (`investors`, `startups`, `funding_rounds`, `round_investors`, `round_sources`,
+`resources`, `raw_articles`, `collect_tasks`, `crawl_progress`, `model_usage`, `all_investors`, `all_people`, `all_companies`,
+`all_programs`, `all_investor_facts`, `master_saved_menus`, `voice_ai_companies`). These still need them, and stop working when
+they are deleted. **What they find does not reach the dashboard.**
+
+| What | Needs |
+| --- | --- |
+| `npm run collect` (not `-- --test`) | `collect_tasks`, `raw_articles`, `startups`, `funding_rounds`, `round_investors`, `round_sources`, `investors`, `resources` |
+| `import:vc`, `import:sec`, `import:voice`, `import:early`, `import:directory`, `import:all` | `investors` |
+| `verify`, `scan:voice`, `scan:fit`, `qualify`, `fix:websites` | `investors` |
+| `stats`, `export:vc`, `export:voice`, `export:all`, `export:fit` | `investors` |
+| `auto` and the weekly workflow (paused) | `investors` |
+| `import:master`, `refresh:facts` | the `all_` tables, `investors`, `master_saved_menus` |
+| `backup:old` | reads all of them |
+| **Enrich with AI** and the AI-checked tab (hidden; code in `src/lib/investors` and `src/components/investor-*.tsx`) | `investors` |
+
+`npm run backup:old` saves every row of the older tables to `data/backup/`. Run it, and see "Backup complete: OK", before you
+delete any of them.
 
 ## Turn off public sign-ups
 
@@ -631,7 +649,7 @@ Only people you add by hand should be able to log in.
 1. In Supabase, open **Authentication > Sign In / Providers**.
 2. Turn off **Allow new users to sign up**, leave **Allow anonymous sign-ins** off, and save.
 
-Do this before you deploy: every logged-in user can read and edit all data.
+Do this before you deploy: every logged-in user can read all data, and edit the older tables.
 
 ## Add a user by hand
 
@@ -650,15 +668,15 @@ That user can now log in at `/login`. There is no sign-up page.
    | --- | --- |
    | `NEXT_PUBLIC_SUPABASE_URL` | The dashboard |
    | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | The dashboard |
-   | `AI_API_KEY` | AI search and Enrich (mark it **Sensitive**) |
-   | `AI_BASE_URL` | AI search and Enrich |
-   | `AI_MODELS` | AI search and Enrich |
+   | `AI_API_KEY` | Ask with AI (mark it **Sensitive**) |
+   | `AI_BASE_URL` | Ask with AI |
+   | `AI_MODELS` | Ask with AI |
 
 3. Click **Deploy**, open the address and log in.
 
 Do **not** add `SUPABASE_SECRET_KEY` to Vercel: the dashboard never uses it. Never give an `AI_`
 variable the `NEXT_PUBLIC_` prefix: it would be sent to browsers. Without the `AI_` variables the
-dashboard works, and the two AI features say that AI is not set up. After changing a variable, redeploy.
+dashboard works, and Ask with AI says that AI is not set up. After changing a variable, redeploy.
 
 ## Commands
 
@@ -667,7 +685,10 @@ dashboard works, and the two AI features say that AI is not set up. After changi
 | `npm run dev` | Runs the dashboard locally |
 | `npm run build` | Builds the dashboard |
 | `npm run import:master` | Loads the four master lists from `data/` into Supabase; replaces the rows of an earlier import, then runs `refresh:facts` |
-| `npm run refresh:facts` | Matches the `investors` table to the big investor list again, for the filters of All and Investors |
+| `npm run refresh:facts` | Matches the `investors` table to the big investor list again, for the older master lists |
+| `npm run import:database` | Loads the owner's seven lists and our findings from `data/database/`, then refreshes the dashboard |
+| `npm run refresh:database` | Fills the dashboard's search table and menu counts again from the `db_` tables |
+| `npm run backup:old` | Saves every row of the older tables to `data/backup/`. Reads only. |
 | `npm run lint` | Runs ESLint |
 | `npm run typecheck` | Runs the TypeScript compiler |
 | `npm test` | Runs the unit tests in `scripts/`, `shared/` and `src/` with Node's built-in test runner |

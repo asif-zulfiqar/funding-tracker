@@ -1,12 +1,11 @@
 "use client";
 
 import { useState, useTransition, type FormEvent } from "react";
-import { aiSearch } from "@/app/actions";
-import { MAX_QUESTION } from "@/lib/investors/limits";
-import type { Tab } from "@/lib/master/lists";
+import type { AiSearchResult } from "@/app/actions";
+import { MAX_QUESTION } from "@/lib/database/ai-limits";
 
 /** Turns a question into the filters of the open tab. */
-export function AiBox({ tab, example, onFound }: { tab: Tab; example: string; onFound: (href: string) => void }) {
+export function AiBox({ ask, example, onFound }: { ask: (question: string) => Promise<AiSearchResult>; example: string; onFound: (href: string) => void }) {
   const [question, setQuestion] = useState("");
   const [asking, startAsking] = useTransition();
   const [problem, setProblem] = useState<string | null>(null);
@@ -18,7 +17,7 @@ export function AiBox({ tab, example, onFound }: { tab: Tab; example: string; on
     setNotUsed([]);
     startAsking(async () => {
       try {
-        const result = await aiSearch(question, tab);
+        const result = await ask(question);
         if (!result.ok) return setProblem(result.problem);
         setNotUsed(result.notUsed);
         if (result.href) onFound(result.href);

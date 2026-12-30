@@ -66,7 +66,7 @@ test("an empty answer fails; the key is never in the reason; a saving error is n
   assert.deepEqual([empty.ok, empty.tokens], [false, 17]);
   const leaked = await testModel("m", deps({ ask: async () => { throw new Error("bad made-up-key here"); } }));
   assert.doesNotMatch(leaked.reason ?? "", /made-up-key/);
-  await assert.rejects(testModel("made-up-model", deps({ record: async () => { throw new Error("save model_usage: down"); } })), /save model_usage/);
+  await assert.rejects(testModel("made-up-model", deps({ record: async () => { throw new Error("save db_ai_usage: down"); } })), /save db_ai_usage/);
 });
 
 test("each failure gets a clear reason", () => {

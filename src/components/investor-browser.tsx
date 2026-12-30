@@ -1,7 +1,7 @@
 "use client";
 
-// The dashboard: counts, AI search box, filters, table and side panel. The filters live in
-// the URL; every change loads the matching rows from the server.
+// The old AI-checked tab: counts, AI search box, filters, table and side panel with "Enrich with
+// AI". Hidden: it reads the older tables, and no page shows it any more.
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -9,6 +9,7 @@ import { useOptimistic, useState, useTransition, type FormEvent } from "react";
 import {
   chips, emptyView, FILTER_KEYS, FILTERS, PAGE_SIZE, parseView, viewHref, withFilter, type FilterKey, type Option, type SortKey, type View,
 } from "@/lib/investors/filters";
+import { checkedSearch } from "@/lib/investors/actions";
 import type { InvestorRow } from "@/lib/investors/rows";
 import { AiBox } from "./ai-box";
 import { FilterMenu } from "./filter-menu";
@@ -57,7 +58,7 @@ export function InvestorBrowser({ counts, rows, matches, view: loaded, countries
       </section>
 
       <section aria-label="Search and filters" className="flex flex-col gap-4 rounded-lg border border-line bg-surface p-4">
-        <AiBox tab="checked" example="pre-seed AI investors, B2B, worldwide, who lead rounds" onFound={go} />
+        <AiBox ask={checkedSearch} example="pre-seed AI investors, B2B, worldwide, who lead rounds" onFound={go} />
         <TextSearch key={view.q} value={view.q} onSearch={(q) => go({ ...view, q, page: 1 })} />
         <div className="flex flex-wrap gap-2">
           <button type="button" aria-pressed={view.requirements} className={`btn ${view.requirements ? "btn-primary" : ""}`} onClick={() => go({ ...view, requirements: true, page: 1 })}>

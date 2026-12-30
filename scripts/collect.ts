@@ -307,7 +307,7 @@ try {
   runner = created.runner;
   if (created.note) console.log(`Note: ${created.note}.`);
 } catch (error) {
-  fail(`${errorText(error)}. Run migration 20261224000100_model_usage.sql.`);
+  fail(`${errorText(error)}. Run migration 20261230000300_database_views.sql.`);
 }
 
 console.log(`Collect${args.test ? " (TEST: prints results, writes nothing to the database)" : ""}`);

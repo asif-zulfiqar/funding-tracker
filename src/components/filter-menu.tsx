@@ -1,7 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { Option } from "@/lib/investors/filters";
+
+export interface Option {
+  value: string;
+  label: string;
+}
 
 const SEARCH_FROM = 12;
 

@@ -34,6 +34,9 @@
     "qualify": "node scripts/qualify.ts",
     "export:fit": "node scripts/export-fit.ts",
     "fix:websites": "node scripts/fix-websites.ts",
+    "import:database": "node scripts/import-database.ts",
+    "refresh:database": "node scripts/refresh-database.ts",
+    "backup:old": "node scripts/backup-old.ts",
     "auto": "node scripts/auto.ts"
   },
   "dependencies": {

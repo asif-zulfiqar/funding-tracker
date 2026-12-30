@@ -1,6 +1,6 @@
 // Calls Qwen with the zero-cost guards, shared by npm run collect, verify, qualify and the dashboard:
 // - the first usable model in AI_MODELS; on AllocationQuota.FreeTierOnly the next one;
-// - --max-tokens per model across runs (model_usage table, plus data/collect-test-usage.json
+// - --max-tokens per model across runs (db_ai_usage table, plus data/collect-test-usage.json
 //   for --test runs); ModelsUsedUp when no model is left;
 // - askModel() itself refuses paid search options and keeps 1 call per second.
 
@@ -58,9 +58,9 @@ export class ModelRunner {
   }
 
   /**
-   * readDb: client to read model_usage from (null if Supabase is not configured).
+   * readDb: client to read db_ai_usage from (null if Supabase is not configured).
    * testMode: record use in the local file instead of the database.
-   * Returns a note when model_usage could not be read in test mode.
+   * Returns a note when db_ai_usage could not be read in test mode.
    */
   static async create(opts: {
     config: AiConfig;
@@ -76,7 +76,7 @@ export class ModelRunner {
         dbUsage = await loadModelUsage(opts.readDb);
       } catch (error) {
         if (!opts.testMode) throw error;
-        note = `could not read model_usage (${error instanceof Error ? error.message : String(error)}); counting only ${TEST_USAGE_FILE}`;
+        note = `could not read db_ai_usage (${error instanceof Error ? error.message : String(error)}); counting only ${TEST_USAGE_FILE}`;
       }
     } else if (!opts.testMode) {
       throw new Error("a database connection is needed to keep model use across runs");
@@ -95,7 +95,7 @@ export class ModelRunner {
     return pickModel(this.config.models, this.usageOf, this.maxTokens) !== null;
   }
 
-  /** Adds use to the running totals and saves them (model_usage, or the test file). */
+  /** Adds use to the running totals and saves them (db_ai_usage, or the test file). */
   async record(entry: string, tokens: number, searches: number, exhausted = false): Promise<void> {
     const key = resolveModel(entry).model;
     const store = this.writeDb ? this.dbUsage : this.fileUsage;
