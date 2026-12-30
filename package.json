@@ -35,6 +35,7 @@
     "export:fit": "node scripts/export-fit.ts",
     "fix:websites": "node scripts/fix-websites.ts",
     "import:database": "node scripts/import-database.ts",
+    "import:enrichment": "node scripts/import-enrichment.ts",
     "refresh:database": "node scripts/refresh-database.ts",
     "backup:old": "node scripts/backup-old.ts",
     "auto": "node scripts/auto.ts"

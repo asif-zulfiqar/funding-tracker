@@ -1,7 +1,8 @@
-// The nine tabs of the dashboard: the owner's seven lists, "All", which joins them, and the "Fit
-// List" (Fit and Likely only). Their columns, filters and default order, reading the filters from
+// The ten tabs of the dashboard: the owner's seven lists, "All", which joins them, the "Fit List"
+// (Fit and Likely only) and "Enrichment" (contact checks, a table of its own). Their columns, filters and default order, reading the filters from
 // the URL and writing them back, and the database conditions they become. Pure, so it can be
-// tested. The views are in supabase/migrations/20261230000300_database_views.sql.
+// tested. The views are in supabase/migrations/20261230000300_database_views.sql, that of
+// "Enrichment" in 20261231000100_enrichment.sql.
 
 export const NOT_STATED = "Not stated";
 export const PAGE_SIZE = 50;
@@ -13,9 +14,12 @@ const MAX_MENU_VALUE = 200;
 /** One of the owner's lists: one table. */
 export type RecordList = "firms" | "angels" | "companies" | "grants" | "accelerators" | "loans" | "perks";
 /** "all" and "fit" hold records of several lists; each row names its own table. */
-export type ListKey = "all" | "fit" | RecordList;
+export type ListKey = "all" | "fit" | OpenList;
+/** Lists whose records open in the side panel. The investors of "enrichment" are in the other lists too, so it is not one of RECORD_LISTS. */
+export type OpenList = "enrichment" | RecordList;
 export const RECORD_LISTS: readonly RecordList[] = ["firms", "angels", "companies", "grants", "accelerators", "loans", "perks"];
-export const LIST_KEYS: readonly ListKey[] = ["all", "fit", ...RECORD_LISTS];
+export const OPEN_LISTS: readonly OpenList[] = ["enrichment", ...RECORD_LISTS];
+export const LIST_KEYS: readonly ListKey[] = ["all", "enrichment", "fit", ...RECORD_LISTS];
 
 export function parseTab(value: string | null): ListKey {
   return LIST_KEYS.includes(value as ListKey) ? (value as ListKey) : "all";
@@ -44,6 +48,8 @@ export interface Order {
 
 export interface List {
   tab: string;
+  /** The header of the first column; "Name" when left out. */
+  nameLabel?: string;
   /** "12 firms match" */
   one: string;
   many: string;
@@ -61,15 +67,17 @@ export interface List {
   shown: readonly string[];
   /** Texts such as "$100K - $5M": an order would mean nothing. */
   unsorted: readonly string[];
-  /** Columns whose web links are shown in the table. */
+  /** Columns whose web links are shown in the table, in one column "Links". */
   links: readonly string[];
+  /** Shown columns whose web and email addresses are links in their own cell. */
+  linked?: readonly string[];
   order: readonly Order[];
 }
 
 /** One condition on a column. All must hold. */
 export type Condition = { column: string; operator: string; value: string };
 
-const SPELLED: Record<string, string> = { linkedin: "LinkedIn", number_of_exits_or_ipos: "Number of exits or IPOs", connected_records_continued: "Connected records (continued)" };
+const SPELLED: Record<string, string> = { linkedin: "LinkedIn", partner_and_role: "Partner and role", number_of_exits_or_ipos: "Number of exits or IPOs", connected_records_continued: "Connected records (continued)" };
 const label = (key: string): string => SPELLED[key] ?? key[0].toUpperCase() + key.slice(1).replaceAll("_", " ");
 /** Column names of the database, separated by spaces; the label is the name in words. */
 const columns = (keys: string): Column[] => keys.trim().split(/\s+/).map((key) => ({ key, label: label(key) }));
@@ -134,6 +142,24 @@ export const LISTS: Record<ListKey, List> = {
     filters: [{ key: "record", label: "Record type", kind: "menu", column: "record_type" }, ...investorFilters("industries")],
     ...MIXED,
     shown: ["record_type", "type", "country", "stage", "ai", "b2b", "geography", "industries", "amount", "fit_status"],
+  },
+  enrichment: {
+    tab: "Enrichment", nameLabel: "Investor", one: "investor matches", many: "investors match", view: "db_view_enrichment", source: "db_enrichment",
+    searches: "Search investor, partner or email",
+    aiExample: "first priority investors in Pakistan with a valid email",
+    filters: [
+      menu("priority", "Priority", "priority"),
+      menu("status", "Email status", "email_status", "Valid = the email was checked and works; Unsure = the check could not confirm it; Not checked yet = nobody checked it"),
+      menu("type", "Type", "type_name"), COUNTRY, menu("source", "Source", "source_name", "where the email comes from"), yesNo("linkedin", "Has LinkedIn"),
+    ],
+    columns: [
+      ...columns("rank priority score investor type country website linkedin check_size partner role email"),
+      { key: "email_status", label: "Status" }, { key: "note", label: "Note" }, { key: "source", label: "Source" }, { key: "checked_at", label: "Checked on" },
+    ],
+    findings: [],
+    shown: ["priority", "score", "partner_and_role", "email", "email_status", "linkedin", "website", "check_size", "checked_at"], unsorted: ["linkedin", "website", "check_size"],
+    links: [], linked: ["email", "linkedin", "website"],
+    order: [{ column: "priority_rank" }, { column: "status_rank" }, { column: "rank" }, { column: "record_id" }],
   },
   fit: {
     tab: "Fit List", one: "investor matches", many: "investors match", view: "db_view_fit", source: "fit",
@@ -244,10 +270,10 @@ export const isMixed = (list: ListKey): boolean => list === "all" || list === "f
 export const canSort = (list: List, column: string): boolean => column === "name" || (list.shown.includes(column) && !list.unsorted.includes(column));
 /** The column with its label; the name has the same key in every view. */
 export const columnOf = (list: List, key: string): Column =>
-  key === "name" ? { key, label: "Name" } : ([...list.columns, ...list.findings].find((c) => c.key === key) ?? { key, label: key });
+  key === "name" ? { key, label: list.nameLabel ?? "Name" } : ([...list.columns, ...list.findings].find((c) => c.key === key) ?? { key, label: label(key) });
 
 /** The list and id a row comes from: its own list, or on "All" and "Fit List" the one it names. */
-export function recordOf(list: ListKey, row: Record<string, unknown>): { list: RecordList; id: number } | null {
+export function recordOf(list: ListKey, row: Record<string, unknown>): { list: OpenList; id: number } | null {
   const own = list === "all" || list === "fit" ? RECORD_LISTS.find((key) => LISTS[key].source === row.record_table) : list;
   return own ? { list: own, id: Number(row.record_id) } : null;
 }
@@ -255,7 +281,7 @@ export function recordOf(list: ListKey, row: Record<string, unknown>): { list: R
 /** What the table needs: never the longest columns, and only what is shown. */
 export function tableColumns(list: ListKey): string[] {
   const { shown, links } = LISTS[list];
-  return [...new Set(["record_id", ...(isMixed(list) ? ["record_table"] : []), "name", "emails", ...shown, ...links])];
+  return [...new Set(["record_id", ...(isMixed(list) ? ["record_table"] : []), "name", ...(list === "enrichment" ? [] : ["emails"]), ...shown, ...links])];
 }
 /** Every column of the owner's list and our findings. */
 export function allColumns(list: ListKey): string[] {

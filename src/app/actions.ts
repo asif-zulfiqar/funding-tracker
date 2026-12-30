@@ -8,7 +8,7 @@ import { getSession } from "@/lib/auth";
 import { aiProblem, searchListWithAi } from "@/lib/database/ai";
 import { MAX_QUESTION } from "@/lib/database/ai-limits";
 import { loadRecord } from "@/lib/database/data";
-import { hasFilters, parseTab, RECORD_LISTS, viewHref } from "@/lib/database/lists";
+import { hasFilters, OPEN_LISTS, parseTab, viewHref } from "@/lib/database/lists";
 import type { Row } from "@/lib/database/rows";
 
 const LOGGED_OUT = "Your login has ended. Please reload the page and log in again.";
@@ -43,7 +43,7 @@ export type RecordResult = { ok: true; row: Row } | { ok: false; problem: string
 export async function readRecord(list: unknown, id: unknown): Promise<RecordResult> {
   const session = await getSession();
   if (!session) return { ok: false, problem: LOGGED_OUT };
-  const own = RECORD_LISTS.find((key) => key === list);
+  const own = OPEN_LISTS.find((key) => key === list);
   if (!own || typeof id !== "number" || !Number.isSafeInteger(id)) return { ok: false, problem: "Unknown record." };
   try {
     const row = await loadRecord(session.db, own, id);

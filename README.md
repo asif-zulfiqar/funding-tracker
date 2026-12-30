@@ -114,13 +114,16 @@ The SQL files in `supabase/migrations` must be run in name order, once each.
     the number of records in each tab.
 18. Fill the lists: `npm run import:database` when the seven lists are not in the database yet, else
     `npm run refresh:database` (about a minute).
-19. Run `npm run check`. Every line should show `OK`. A `WARN` about an older table does not matter to the dashboard.
+19. Open a new query, paste `supabase/migrations/20261231000100_enrichment.sql` and click **Run**. Then run
+    `npm run import:enrichment`.
+20. Run `npm run check`. Every line should show `OK`. A `WARN` about an older table does not matter to the dashboard.
 
-The last two files are all the dashboard needs. `20261230000200` adds one table for each list of the owner's
+The last three files are all the dashboard needs. `20261230000200` adds one table for each list of the owner's
 file (`db_firms`, `db_angels`, `db_companies`, `db_grants`, `db_accelerators`, `db_loans`, `db_perks`; every column is text,
 exactly as in the file) and `db_investor_checks`, our findings. `20261230000300` adds the search table `db_records`, one
 view for each tab, the saved menu counts, the functions that fill them, and `db_ai_usage` (tokens used per AI model, with
-the totals of `model_usage` copied). Both are safe to run twice. The paragraphs below are about the files before them.
+the totals of `model_usage` copied). `20261231000100` adds `db_enrichment` for the **Enrichment** tab, with its view and menu counts;
+it changes none of the other tables. All three are safe to run twice. The paragraphs below are about the files before them.
 
 The first file creates the tables. The second turns on row level security: logged-in users can
 read and edit every table, and anonymous visitors get nothing. The third adds investor details
@@ -571,12 +574,13 @@ at its first step.
 
 ## Dashboard
 
-One page behind a login, with nine tabs. The tab, filters, sorting and page number are in the URL, so a view can be
+One page behind a login, with ten tabs. The tab, filters, sorting and page number are in the URL, so a view can be
 bookmarked. The number next to each tab is counted live.
 
 | Tab | Table | Filters |
 | --- | --- | --- |
 | **All** (opens first) | all seven lists as one | record type, and those of Investment Firms |
+| **Enrichment** | `db_enrichment`: contact checks of the First and Second Priority investors | priority, email status, type, country, source, has LinkedIn |
 | **Fit List** | investors with fit status Fit or Likely | those of Investment Firms |
 | **Investment Firms** | `db_firms` | our requirements, fund type, country, fund stage, AI, B2B, geography, fit status, Voice AI, leads rounds, has early deals, check status, industry text, has website, has email, has LinkedIn |
 | **Angel Investors** | `db_angels` | those of Investment Firms |
@@ -592,6 +596,20 @@ bookmarked. The number next to each tab is counted live.
   replaced by their row number; safe to run twice.
 - The dashboard searches and filters a copy (`db_records`) and shows saved menu counts. After changing a `db_` table by hand in
   Supabase, or when an import stopped halfway, run `npm run refresh:database`. `npm run check` says when it is needed.
+
+### Enrichment
+
+`npm run import:enrichment` loads `data/enrichment/investors.csv` (the First and Second Priority investors) and
+`data/enrichment/first-results.csv` (the finished contact checks), and prints the totals for each priority and status.
+
+- Status: **Valid** (checked and works), **Unsure** (the check could not confirm it), **Invalid**, **Not found**, or **Not checked yet**.
+  A saved email without a check is shown as Not checked yet, with its owner's name from `partner_email_names`. It is never Valid.
+- An investor with several saved emails shows one, that of a partner in the list when there is one. The others are in the note (side panel and CSV).
+- Safe to run again. A newer result ("checked on") replaces an older one; "Not checked yet" never replaces a result. An investor that
+  is no longer in the file stays in the database, and is counted.
+- Order: First before Second, then Valid, Unsure, Invalid, Not found, Not checked yet, then rank. The numbers at the top count the whole
+  list; click one to filter. Invalid appears there only when there is one.
+- These investors are also in the other lists, so they are not added to "records in all lists".
 
 ### How the filters read the file
 
@@ -688,6 +706,7 @@ dashboard works, and Ask with AI says that AI is not set up. After changing a va
 | `npm run refresh:facts` | Matches the `investors` table to the big investor list again, for the older master lists |
 | `npm run import:database` | Loads the owner's seven lists and our findings from `data/database/`, then refreshes the dashboard |
 | `npm run refresh:database` | Fills the dashboard's search table and menu counts again from the `db_` tables |
+| `npm run import:enrichment` | Loads `data/enrichment/investors.csv` and `first-results.csv` for the **Enrichment** tab |
 | `npm run backup:old` | Saves every row of the older tables to `data/backup/`. Reads only. |
 | `npm run lint` | Runs ESLint |
 | `npm run typecheck` | Runs the TypeScript compiler |

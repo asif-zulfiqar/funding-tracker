@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { buildListPrompt, readListAnswer } from "./ai-filters.ts";
 import {
-  allColumns, isMixed, LIST_KEYS, LISTS, parseTab, parseView, readMenus, RECORD_LISTS, recordOf, tableColumns, viewChips, viewConditions, viewHref, viewOrder, type ListKey,
+  allColumns, columnOf, isMixed, LIST_KEYS, LISTS, parseTab, parseView, readMenus, RECORD_LISTS, recordOf, tableColumns, viewChips, viewConditions, viewHref, viewOrder, type ListKey,
 } from "./lists.ts";
 import { cellText, linkParts, mailUrl, MAX_CELL, rowsCsv, shortRow, webLinks, webUrl, type Row } from "./rows.ts";
 
@@ -11,12 +11,13 @@ const parse = (list: ListKey, query: string) => parseView(list, new URLSearchPar
 const sqlOf = (file: string) => readFileSync(new URL(`../../../supabase/migrations/${file}`, import.meta.url), "utf8");
 const TABLES = sqlOf("20261230000200_owner_database.sql");
 const VIEWS = sqlOf("20261230000300_database_views.sql");
+const ENRICHMENT = sqlOf("20261231000100_enrichment.sql");
 const tableOf = (sql: string, table: string) =>
   [...sql.split(`create table if not exists public.${table} (`)[1].split("\n);")[0].matchAll(/^ {2}(\w+) +(?:text|integer|date|boolean|smallint)/gm)].map((m) => m[1]);
 
-test("the tabs: All first and by default, then the Fit List and the seven lists", () => {
+test("the tabs: All first and by default, then Enrichment, the Fit List and the seven lists", () => {
   assert.deepEqual(LIST_KEYS.map((key) => LISTS[key].tab), [
-    "All", "Fit List", "Investment Firms", "Angel Investors", "Companies & Startups", "Startup Grants", "Incubators & Accelerators", "Loans & Credit Lines", "Perks & Credits",
+    "All", "Enrichment", "Fit List", "Investment Firms", "Angel Investors", "Companies & Startups", "Startup Grants", "Incubators & Accelerators", "Loans & Credit Lines", "Perks & Credits",
   ]);
   assert.deepEqual([null, "fit", "people", "checked", "constructor"].map(parseTab), ["all", "fit", "all", "all", "all"]);
 });
@@ -31,7 +32,7 @@ test("the side panel and the CSV hold every column of the owner's file", () => {
 test("every column the dashboard asks for is in its view", () => {
   const records = tableOf(VIEWS, "db_records");
   const checks = tableOf(TABLES, "db_investor_checks");
-  for (const key of LIST_KEYS) {
+  for (const key of LIST_KEYS.filter((k) => k !== "enrichment")) {
     const list = LISTS[key];
     const mixed = isMixed(key);
     const view = VIEWS.split(`create view public.${mixed ? "db_view_all" : list.view} with`)[1].split("from public.db_records r")[0];
@@ -50,7 +51,7 @@ test("every column the dashboard asks for is in its view", () => {
 
 test("every menu is counted by refresh_database_menus", () => {
   const sql = VIEWS.split("with counted as materialized")[1].split("group by 1, 2, 3, 4")[0];
-  for (const key of LIST_KEYS) {
+  for (const key of LIST_KEYS.filter((k) => k !== "enrichment")) {
     for (const f of LISTS[key].filters) if (f.kind === "menu" || f.kind === "yesno") assert.ok(sql.includes(`('${f.key}',`) || sql.includes(`select '${f.key}',`), `${key}: ${f.key}`);
   }
 });
@@ -62,6 +63,39 @@ test("the migration reads and changes none of the owner's or older tables, and g
   assert.deepEqual([...sql.matchAll(/create view public\.\w+ with \(security_invoker = true\)/g)].length, [...sql.matchAll(/create (or replace )?view/g)].length);
   assert.doesNotMatch(sql, /grant [^;]* to [^;]*\banon\b/i);
   for (const old of ["public.investors", "all_investors", "all_people", "all_companies", "all_programs", "master_"]) assert.ok(!sql.includes(old), old);
+});
+
+test("Enrichment: its view has every column, its function every menu, and it stays apart from the owner's lists", () => {
+  const list = LISTS.enrichment;
+  const table = tableOf(ENRICHMENT, "db_enrichment");
+  assert.deepEqual(list.columns.map((c) => c.key).sort(), table.filter((c) => c !== "id").sort());
+  const select = ENRICHMENT.split("with (security_invoker = true) as\nselect ")[1].split("from public.db_enrichment e")[0].replace(/--.*$/gm, "");
+  for (const [, column] of select.matchAll(/\be\.(\w+)/g)) assert.ok(table.includes(column), `e.${column}`);
+  const known = [...[...select.matchAll(/\bas (\w+)/g)].map((m) => m[1]), ...[...select.matchAll(/(?<=[,\s])e\.(\w+)(?=,)/g)].map((m) => m[1])];
+  for (const column of [...allColumns("enrichment"), ...tableColumns("enrichment"), ...list.filters.map((f) => f.column), ...list.order.map((o) => o.column), "search_text"]) assert.ok(known.includes(column), column);
+  for (const f of list.filters) assert.ok(ENRICHMENT.includes(`('${f.key}',`) || ENRICHMENT.includes(`select '${f.key}',`), f.key);
+  assert.ok(!(RECORD_LISTS as readonly string[]).includes("enrichment"));
+  const sql = ENRICHMENT.replace(/--.*$/gm, "");
+  assert.doesNotMatch(sql, /grant [^;]* to [^;]*\banon\b/i);
+  assert.doesNotMatch(sql, /\b(insert into|delete from|update|truncate|drop table)\b/i);
+  assert.deepEqual([...new Set([...sql.matchAll(/public\.(\w+)/g)].map((m) => m[1]))].sort(), ["db_enrichment", "db_enrichment_menus", "db_view_enrichment"]);
+});
+
+test("Enrichment: filters, order, side panel and the columns of the table", () => {
+  assert.deepEqual(LISTS.enrichment.filters.map((f) => f.label), ["Priority", "Email status", "Type", "Country", "Source", "Has LinkedIn"]);
+  assert.deepEqual(viewConditions(parse("enrichment", "q=ann&priority=First&status=Not checked yet&type=VC firms&country=Freedonia&source=Treg&linkedin=yes")), [
+    { column: "search_text", operator: "imatch", value: "\\mann\\M" },
+    { column: "priority", operator: "in", value: '("First")' }, { column: "email_status", operator: "in", value: '("Not checked yet")' }, { column: "type_name", operator: "in", value: '("VC firms")' },
+    { column: "country_list", operator: "ov", value: '{"Freedonia"}' }, { column: "source_name", operator: "in", value: '("Treg")' }, { column: "has_linkedin", operator: "is", value: "true" },
+  ]);
+  assert.deepEqual(viewOrder(parse("enrichment", "")), ["priority_rank", "status_rank", "rank", "record_id"].map((column) => ({ column, ascending: true })));
+  assert.match(ENRICHMENT, /when 'Valid' then 1 when 'Unsure' then 2 when 'Invalid' then 3 when 'Not found' then 4 else 5 end as status_rank/);
+  assert.deepEqual(recordOf("enrichment", { record_id: 4 }), { list: "enrichment", id: 4 });
+  assert.deepEqual(["name", ...LISTS.enrichment.shown].map((key) => columnOf(LISTS.enrichment, key).label), ["Investor", "Priority", "Score", "Partner and role", "Email", "Status", "LinkedIn", "Website", "Check size", "Checked on"]);
+  const row = { record_id: 1, name: "Acme", investor: "Acme", email: "ann@acme.example", email_status: "Unsure", note: "=1+1" } as Row;
+  const [header, line] = rowsCsv("enrichment", [row], true).split("\r\n");
+  assert.match(header, /Rank,Priority,Score,Investor,Type,Country,Website,LinkedIn,Check size,Partner,Role,Email,Status,Note,Source,Checked on$/);
+  assert.match(line, /ann@acme\.example,Unsure,'=1\+1,,$/);
 });
 
 test("no page, action or route of the dashboard reaches an older table", () => {

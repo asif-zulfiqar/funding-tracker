@@ -6,6 +6,7 @@
 
 import { createClient } from "@supabase/supabase-js";
 import { TABLES, type TableName } from "../shared/constants.ts";
+import { ENRICHMENT_MIGRATION, totals } from "./lib/database/enrichment.ts";
 import { DATABASE_TABLES } from "./lib/database/refresh.ts";
 import { resolveModel } from "../shared/lib/collect/dashscope.ts";
 import { checkBaseUrl, FREE_SEARCH_CUTOFF, isPastFreeCutoff } from "../shared/lib/collect/guards.ts";
@@ -124,6 +125,12 @@ for (const table of [...DATABASE_TABLES, "db_investor_checks"]) {
   else if (data.length < DASHBOARD_VIEWS.length) fail(`db_saved_menus has ${data.length} of ${DASHBOARD_VIEWS.length} tabs; run npm run refresh:database`);
   else ok("db_saved_menus (menu counts of all tabs)");
 }
+{
+  const { data, error } = await admin.from("db_enrichment").select("priority, email_status");
+  if (error) fail(`db_enrichment: ${error.message || error.code}. Run migration ${ENRICHMENT_MIGRATION}.`);
+  else if (data.length === 0) warn("db_enrichment is empty; run npm run import:enrichment");
+  else for (const line of totals(data as { priority: string; email_status: string }[])) ok(`db_enrichment, ${line}`);
+}
 
 console.log("\nOlder tables, for the older scripts (secret key)");
 for (const table of TABLES) {
@@ -189,6 +196,9 @@ for (const [name, call, migration] of [
   ...[...DATABASE_TABLES, "db_investor_checks"].map((table) => [table, () => anon.from(table).select("id").limit(1), DATABASE_MIGRATION] as const),
   ...["db_records", "db_saved_menus", "db_ai_usage"].map((table) => [table, () => anon.from(table).select("*").limit(1), DASHBOARD_MIGRATION] as const),
   ...DASHBOARD_VIEWS.map((view) => [`${view} (dashboard)`, () => anon.from(view).select("name, search_text").limit(1), DASHBOARD_MIGRATION] as const),
+  ["db_enrichment", () => anon.from("db_enrichment").select("id").limit(1), ENRICHMENT_MIGRATION],
+  ["db_view_enrichment (dashboard)", () => anon.from("db_view_enrichment").select("name, search_text").limit(1), ENRICHMENT_MIGRATION],
+  ["db_enrichment_menus", () => anon.rpc("db_enrichment_menus"), ENRICHMENT_MIGRATION],
   ["db_tab_counts", () => anon.rpc("db_tab_counts"), DASHBOARD_MIGRATION],
   ["refresh_database_menus", () => anon.rpc("refresh_database_menus"), DASHBOARD_MIGRATION],
   ["save_ai_usage", () => anon.rpc("save_ai_usage", { model_name: "check", tokens: 0, searches: 0, exhausted: false }), DASHBOARD_MIGRATION],

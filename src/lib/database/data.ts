@@ -1,9 +1,9 @@
-// Database reads for the nine tabs, always with the logged-in user's client. They read the views,
-// tables and functions of the migrations 20261230000200 and 20261230000300 only.
+// Database reads for the ten tabs, always with the logged-in user's client. They read the views,
+// tables and functions of the migrations 20261230000200, 20261230000300 and 20261231000100 only.
 
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { allColumns, isMixed, LIST_KEYS, LISTS, PAGE_SIZE, readMenus, tableColumns, viewConditions, viewOrder, type ListKey, type ListView, type Menus, type RecordList } from "./lists.ts";
+import { allColumns, isMixed, LIST_KEYS, LISTS, PAGE_SIZE, readMenus, tableColumns, viewConditions, viewOrder, type ListKey, type ListView, type Menus, type OpenList } from "./lists.ts";
 import { rowsCsv, shortRow, type Row } from "./rows.ts";
 
 const EXPORT_PAGE = 1000; // Supabase returns at most 1000 rows per request
@@ -11,8 +11,9 @@ const DIRECT_ROWS = 1000;
 const IDS_PER_REQUEST = 500; // they travel in the address of the request
 
 /** A database error in words the owner can act on. */
-export function databaseProblem(error: { message: string; code?: string }): string {
+export function databaseProblem(error: { message: string; code?: string }, list: ListKey): string {
   if (["PGRST205", "PGRST202", "42P01", "42883", "42703"].includes(error.code ?? "")) {
+    if (list === "enrichment") return "This list is not ready. Run the migration 20261231000100_enrichment.sql in Supabase, then npm run import:enrichment.";
     return "The lists are not ready. Run the migrations 20261230000200_owner_database.sql and 20261230000300_database_views.sql in Supabase, in that order.";
   }
   if (error.code === "57014") return "The database took too long to answer. Please try again, or add a filter.";
@@ -21,21 +22,28 @@ export function databaseProblem(error: { message: string; code?: string }): stri
 
 /** Records per tab, counted now; null when they could not be counted. */
 export async function loadTabCounts(db: SupabaseClient): Promise<Record<ListKey, number | null>> {
-  const { data, error } = await db.rpc("db_tab_counts");
-  const counts = new Map(error ? [] : ((data ?? []) as { list: string; records: number }[]).map((r) => [r.list, Number(r.records)]));
+  // Enrichment is counted apart: its investors are in the other lists, so they are not in the total of "All".
+  const [{ data, error }, enrichment] = await Promise.all([db.rpc("db_tab_counts"), db.from("db_enrichment").select("id", { count: "exact" }).limit(1)]);
+  const counts = new Map<string, number>(error ? [] : ((data ?? []) as { list: string; records: number }[]).map((r) => [r.list, Number(r.records)]));
+  if (!enrichment.error && enrichment.count !== null) counts.set(LISTS.enrichment.source, enrichment.count);
   return Object.fromEntries(LIST_KEYS.map((key) => [key, counts.get(LISTS[key].source) ?? null])) as Record<ListKey, number | null>;
 }
 
 export async function loadMenus(db: SupabaseClient, list: ListKey): Promise<Menus> {
+  if (list === "enrichment") {
+    const { data, error } = await db.rpc("db_enrichment_menus");
+    if (error) throw new Error(databaseProblem(error, list));
+    return readMenus(list, data);
+  }
   const { data, error } = await db.from("db_saved_menus").select("menus").eq("list", LISTS[list].source).maybeSingle();
-  if (error) throw new Error(databaseProblem(error));
+  if (error) throw new Error(databaseProblem(error, list));
   return readMenus(list, (data as { menus: unknown } | null)?.menus);
 }
 
 /** One record with every column of its own list and our findings, or null when it is gone. */
-export async function loadRecord(db: SupabaseClient, list: RecordList, id: number): Promise<Row | null> {
+export async function loadRecord(db: SupabaseClient, list: OpenList, id: number): Promise<Row | null> {
   const { data, error } = await db.from(LISTS[list].view).select(allColumns(list).join(", ")).eq("record_id", id).maybeSingle();
-  if (error) throw new Error(databaseProblem(error));
+  if (error) throw new Error(databaseProblem(error, list));
   return data as unknown as Row | null;
 }
 
@@ -62,7 +70,7 @@ async function readRows(db: SupabaseClient, view: ListView, columns: readonly st
     count && from > 0 ? rowsQuery(db, view, ["record_id"], true).limit(1) : null,
   ]);
   const problem = result.error ?? counted?.error;
-  if (problem) throw new Error(databaseProblem(problem));
+  if (problem) throw new Error(databaseProblem(problem, view.list));
   const rows = (result.data ?? []) as unknown as Row[];
   const total = (counted ?? result).count ?? 0;
   if (!deep) return { rows, count: total };
@@ -80,7 +88,7 @@ async function readRows(db: SupabaseClient, view: ListView, columns: readonly st
     let query = db.from(LISTS[view.list].view).select([...new Set([...keys, ...columns])].join(", ")).in("record_id", part);
     if (isMixed(view.list)) query = query.eq("record_table", table);
     const { data, error } = await query;
-    if (error) throw new Error(databaseProblem(error));
+    if (error) throw new Error(databaseProblem(error, view.list));
     for (const row of data as unknown as Row[]) found.set(rowKey(row), row);
   }));
   return { rows: rows.flatMap((row) => found.get(rowKey(row)) ?? []), count: total };

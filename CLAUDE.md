@@ -32,6 +32,7 @@ Do not add other jobs, crons or workflows.
 - `npm run check` checks `.env.local`, the owner's database and the dashboard's copy of it, and that anonymous visitors are blocked; a missing older table is only a warning
 - `npm run import:database` loads the owner's seven lists and `db_investor_checks` from `data/database/`, then does refresh:database. Safe to run twice
 - `npm run refresh:database` fills `db_records` and `db_saved_menus` again, one list per request, and compares the counts. Safe to run again
+- `npm run import:enrichment` loads `data/enrichment/investors.csv` and `first-results.csv` into `db_enrichment` and prints totals per priority and status. Safe to run again
 - `npm run backup:old` saves every row of the older tables to `data/backup/`; read only
 - `npm run test:ai` one tiny call per model in AI_MODELS (search and thinking off): OK or FAILED with the reason; records tokens in `db_ai_usage`; exit code 1 if any fails. A real API call: only when the owner asks
 - `npm test` unit tests in `scripts/`, `shared/` and `src/` (Node's built-in test runner, `*.test.ts`)
@@ -60,10 +61,11 @@ Do not add other jobs, crons or workflows.
 ## Dashboard
 
 - One page (`src/app/page.tsx`) and `/login`. No sign-up page. `src/proxy.ts` redirects without a login; `getSession` (`src/lib/auth.ts`) checks again in every page, server action and route that reads data.
-- The dashboard reads only the `db_` tables, views and functions of the migrations `20261230000200` and `20261230000300`. A test follows the imports of every page, action and route and fails when one reaches an older table or `src/lib/investors`.
-- Tabs (`?tab=`): all (default), fit, firms, angels, companies, grants, accelerators, loans, perks. Code: `src/lib/database/` (`lists.ts` columns, filters, order, URL and conditions; `rows.ts` cells, links and CSV; `ai-filters.ts`, `ai.ts`; `data.ts`) and `src/components/list-browser.tsx`.
+- The dashboard reads only the `db_` tables, views and functions of the migrations `20261230000200`, `20261230000300` and `20261231000100`. A test follows the imports of every page, action and route and fails when one reaches an older table or `src/lib/investors`.
+- Tabs (`?tab=`): all (default), enrichment, fit, firms, angels, companies, grants, accelerators, loans, perks. Code: `src/lib/database/` (`lists.ts` columns, filters, order, URL and conditions; `rows.ts` cells, links and CSV; `ai-filters.ts`, `ai.ts`; `data.ts`) and `src/components/list-browser.tsx`.
 - The owner's tables hold his file exactly, all text. Never change, clean or fill them. `db_investor_checks` (record_table + record_id) has our findings.
 - `db_records` is a copy for searching, filtering and ordering, one short row per record, filled only by `refresh_database_list(list)`; `db_saved_menus` by `refresh_database_menus()` (service_role only). `refresh_database()` does both, but too slowly for one web request: scripts use `refreshDatabase` (`scripts/lib/database/refresh.ts`). A new filter needs its column there, its menu key in `refresh_database_menus()` and an entry in `lists.ts`; tests compare them.
+- Enrichment (`db_enrichment`, `db_view_enrichment`, `db_enrichment_menus()`; import in `scripts/lib/database/enrichment.ts`): one row per First or Second Priority investor, key `investor`. Not part of `db_records`, `db_saved_menus`, `RECORD_LISTS` or `db_tab_counts()`: these investors are already in the other lists, so never add them to the total. Its menus are counted live. A saved email without a check is "Not checked yet", never Valid; only a newer result replaces a result, and the import removes no rows. Catch-all, unknown or another domain than the website = Unsure.
 - `db_split` reads comma-separated values: no split inside brackets, "(conflicting)" left out, countries spelled one way. It is slow, so the refresh splits each different text once.
 - Views `db_view_*` (security_invoker, authenticated only) start from `db_records` and add left joins on a key, so a count skips the big tables. Keep it that way, and keep the order of the indexes equal to `order` in `lists.ts`. Check the query plans when you change a view.
 - Default order: Fit, Likely, Review, none, Not fit (`fit_rank`), then with an email, then name. Companies: `funding_date`, newest first.

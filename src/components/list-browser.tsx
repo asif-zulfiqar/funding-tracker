@@ -8,7 +8,7 @@ import { useEffect, useOptimistic, useRef, useState, useTransition, type FormEve
 import { aiSearch, readRecord } from "@/app/actions";
 import {
   canSort, columnOf, emptyView, findFilter, hasFilters, isMulti, isTyped, LISTS, MAX_TEXT, NOT_STATED, PAGE_SIZE, parseView, recordOf, viewChips, viewHref, withValues,
-  type Column, type Filter, type List, type ListKey, type ListView, type Menus, type RecordList,
+  type Column, type Filter, type List, type ListKey, type ListView, type Menus, type OpenList,
 } from "@/lib/database/lists";
 import { cellText, linkParts, webLinks, type Row } from "@/lib/database/rows";
 import { AiBox } from "./ai-box";
@@ -25,11 +25,51 @@ const number = (n: number) => n.toLocaleString("en-US");
 const YES_NO: Record<string, string> = { yes: "Yes", no: "No" };
 const rowKey = (list: ListKey, row: Row) => { const own = recordOf(list, row); return own ? `${own.list}:${own.id}` : row.name; };
 /** Dates and counts start with the newest or highest. */
-const DESC_FIRST = ["latest_investment_date", "last_funding_date", "founded_year"];
+const DESC_FIRST = ["score", "checked_at", "latest_investment_date", "last_funding_date", "founded_year"];
 
 /** Unknown is shown in grey as "Not stated", never as "No". */
 function Value({ text }: { text: string | null }) {
   return !text || text === NOT_STATED ? <span className="text-muted">{NOT_STATED}</span> : <>{text}</>;
+}
+
+/** One cell of the table. */
+function Cell({ row, column, list }: { row: Row; column: Column; list: List }) {
+  const text = cellText(row, column.key);
+  if (!text || !list.linked?.includes(column.key)) return <Value text={text} />;
+  const urls = webLinks(text);
+  if (urls.length === 0) return <span className="[overflow-wrap:anywhere]"><Parts text={text} /></span>;
+  // A website is shown by its address; any other link by the name of the column.
+  return urls.map((url) => (
+    <a key={url} href={url} target="_blank" rel="noopener noreferrer" className="link mr-3 [overflow-wrap:anywhere]" onClick={(e) => e.stopPropagation()}>
+      {column.key === "website" ? new URL(url).hostname.replace(/^www\./, "") : column.label}<span className="sr-only"> of {row.name}</span>
+    </a>
+  ));
+}
+
+/** Always shown on "Enrichment"; Invalid only when there is one, so that the numbers add up. */
+const STATUSES = ["Valid", "Unsure", "Invalid", "Not found", "Not checked yet"];
+
+/** The number of investors with each email status, whatever else is chosen. A click filters the list. */
+function StatusCounts({ view, menus, onChoose }: { view: ListView; menus: Menus; onChoose: (view: ListView) => void }) {
+  const options = menus.status ?? [];
+  const chosen = view.values.status ?? [];
+  const counts = STATUSES.map((value) => ({ value, count: options.find((o) => o.value === value)?.count ?? 0 })).filter((s) => s.value !== "Invalid" || s.count > 0);
+  const total = { value: "Total", count: options.reduce((sum, o) => sum + o.count, 0) };
+  return (
+    <ul aria-label="Email status" className="flex flex-wrap gap-2">
+      {[total, ...counts].map((s) => {
+        const values = s === total ? [] : [s.value];
+        const on = chosen.length === values.length && values.every((v) => chosen.includes(v));
+        return (
+          <li key={s.value}>
+            <button type="button" aria-pressed={on} onClick={() => onChoose(withValues(view, "status", values))} className={`btn ${on ? "btn-primary" : ""}`}>
+              {s.value} <strong className="font-semibold tabular-nums">{number(s.count)}</strong>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
 }
 
 export function ListBrowser({ view: loaded, rows, matches, menus }: Props) {
@@ -58,6 +98,7 @@ export function ListBrowser({ view: loaded, rows, matches, menus }: Props) {
 
   return (
     <>
+      {view.list === "enrichment" && <StatusCounts view={view} menus={menus} onChoose={go} />}
       <section aria-label="Search and filters" className="flex flex-col gap-4 rounded-lg border border-line bg-surface p-4">
         <AiBox ask={(question) => aiSearch(question, view.list)} example={list.aiExample} onFound={go} />
         <TypedFilters key={typedKey(view)} view={view} onSearch={go} />
@@ -104,7 +145,7 @@ export function ListBrowser({ view: loaded, rows, matches, menus }: Props) {
           {rows.length > 0 ? <Table list={list} rows={rows} view={view} onSort={sortBy} onOpen={setOpen} /> : (
             <div className="rounded-lg border border-line bg-surface p-10 text-center">
               <p className="font-medium">{hasFilters(view) ? "Nothing matches these filters." : "This list is empty."}</p>
-              <p className="mt-1 text-sm text-muted">{hasFilters(view) ? "Remove a filter above." : "Run npm run refresh:database to fill it."}</p>
+              <p className="mt-1 text-sm text-muted">{hasFilters(view) ? "Remove a filter above." : `Run npm run ${view.list === "enrichment" ? "import:enrichment" : "refresh:database"} to fill it.`}</p>
             </div>
           )}
         </div>
@@ -192,7 +233,7 @@ function Table({ list, rows, view, onSort, onOpen }: { list: List; rows: Row[]; 
                   ) : col.label}
                 </th>
               ))}
-              <th scope="col" className="px-3 py-2 font-medium">Links</th>
+              {list.links.length > 0 && <th scope="col" className="px-3 py-2 font-medium">Links</th>}
             </tr>
           </thead>
           <tbody>
@@ -203,9 +244,9 @@ function Table({ list, rows, view, onSort, onOpen }: { list: List; rows: Row[]; 
                   {under(r)}
                 </td>
                 {shown.map((col) => (
-                  <td key={col.key} className="max-w-56 px-3 py-2.5 break-words"><span className="line-clamp-3"><Value text={cellText(r, col.key)} /></span></td>
+                  <td key={col.key} className="max-w-56 px-3 py-2.5 break-words"><span className="line-clamp-3"><Cell row={r} column={col} list={list} /></span></td>
                 ))}
-                <td className="px-3 py-2.5"><Links row={r} list={list} /></td>
+                {list.links.length > 0 && <td className="px-3 py-2.5"><Links row={r} list={list} /></td>}
               </tr>
             ))}
           </tbody>
@@ -218,9 +259,9 @@ function Table({ list, rows, view, onSort, onOpen }: { list: List; rows: Row[]; 
             <button type="button" className="text-left text-base font-medium [overflow-wrap:anywhere]">{r.name}</button>
             {under(r)}
             <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 [&_dt]:text-muted">
-              {shown.map((col) => <Fact key={col.key} label={col.label}><span className="line-clamp-3"><Value text={cellText(r, col.key)} /></span></Fact>)}
+              {shown.map((col) => <Fact key={col.key} label={col.label}><span className="line-clamp-3"><Cell row={r} column={col} list={list} /></span></Fact>)}
             </dl>
-            <div className="mt-3"><Links row={r} list={list} /></div>
+            {list.links.length > 0 && <div className="mt-3"><Links row={r} list={list} /></div>}
           </li>
         ))}
       </ul>
@@ -233,7 +274,7 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
 }
 
 /** Every column of the record that has a value, read in full from its own list, then our findings. */
-function Panel({ list: key, id, name, onClose }: { list: RecordList; id: number; name: string; onClose: () => void }) {
+function Panel({ list: key, id, name, onClose }: { list: OpenList; id: number; name: string; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [row, setRow] = useState<Row | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
